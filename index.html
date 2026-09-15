@@ -9,8 +9,1721 @@
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="icon" type="image/png" href="icon-192.png">
+    <script>
+        // 动态注入 manifest Blob URL，确保 MIME 类型为 application/manifest+json
+        // 解决服务器返回 application/json 导致部分浏览器不识别 manifest 的问题
+        (function() {
+            var manifest = {
+                "name": "计时工具",
+                "short_name": "计时工具",
+                "description": "桌台计时管理工具 - 20桌台计时与预约管理系统",
+                "start_url": "./index.html",
+                "scope": ".",
+                "display": "standalone",
+                "orientation": "any",
+                "background_color": "#1a1a2e",
+                "theme_color": "#1a1a2e",
+                "icons": [
+                    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+                    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+                ]
+            };
+            try {
+                var blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                var url = URL.createObjectURL(blob);
+                var link = document.querySelector('link[rel="manifest"]');
+                if (link) link.href = url;
+            } catch(e) {}
+        })();
+    </script>
     <title>计时工具</title>
-    <link rel="stylesheet" href="style.css">
+    <style>/* ===== 全局重置 ===== */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+}
+
+:root {
+    --color-free: #92D050;
+    --color-occupied: #FFFF00;
+    --color-overtime: #FF0000;
+    --color-reserved: #0070C0;
+    --color-novoucher: #FF4444;
+    --bg-primary: #1a1a2e;
+    --bg-secondary: #16213e;
+    --bg-card: #ffffff;
+    --text-primary: #1a1a2e;
+    --text-secondary: #666;
+    --text-light: #999;
+    --accent: #0f3460;
+    --accent-light: #e94560;
+    --border: #e0e0e0;
+    --shadow: 0 2px 8px rgba(0,0,0,0.1);
+    --radius: 12px;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    background: #f0f2f5;
+    color: var(--text-primary);
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+}
+
+/* ===== 顶部导航 ===== */
+.app-header {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    color: #fff;
+    padding: calc(12px + var(--safe-top)) 16px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    z-index: 100;
+    flex-shrink: 0;
+}
+
+.header-left {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.header-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+/* 视图切换标签 */
+.view-tabs {
+    display: flex;
+    gap: 4px;
+    background: rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.view-tab {
+    padding: 5px 14px;
+    border: none;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.7);
+    background: transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.view-tab.active {
+    background: rgba(255,255,255,0.25);
+    color: #fff;
+}
+
+.header-stats {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.stat-badge {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 20px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+}
+
+.stat-free { background: rgba(146,208,80,0.85); }
+.stat-occupied { background: rgba(255,193,7,0.85); color: #333; }
+.stat-overtime { background: rgba(255,68,68,0.85); }
+
+/* 通知按钮 */
+.notify-btn {
+    background: rgba(255,255,255,0.15);
+    border: none;
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: rgba(255,255,255,0.5);
+    transition: all 0.3s;
+    flex-shrink: 0;
+}
+
+.notify-btn.active {
+    color: #fff;
+    background: rgba(76,175,80,0.4);
+}
+
+.notify-btn.blocked {
+    color: rgba(255,68,68,0.6);
+    background: rgba(255,68,68,0.2);
+}
+
+/* 备份按钮 */
+.backup-btn {
+    background: rgba(255,255,255,0.15);
+    border: none;
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: rgba(255,255,255,0.5);
+    transition: all 0.3s;
+    flex-shrink: 0;
+}
+.backup-btn:hover { color: #fff; background: rgba(255,255,255,0.25); }
+.backup-btn.active { color: #fff; background: rgba(76,175,80,0.4); }
+
+/* 备份弹窗 */
+.backup-modal-body { padding: 4px 0; }
+.backup-desc {
+    font-size: 13px; color: #666; line-height: 1.6; margin-bottom: 16px;
+}
+.backup-btn-row {
+    display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;
+}
+.backup-action-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 16px; border-radius: 8px; border: none; cursor: pointer;
+    font-size: 15px; font-weight: 500; transition: all 0.2s;
+}
+.backup-action-btn.primary { background: var(--accent, #0f3460); color: #fff; }
+.backup-action-btn.primary:hover { opacity: 0.9; }
+.backup-action-btn.secondary { background: #f0f2f5; color: #333; }
+.backup-action-btn.secondary:hover { background: #e4e7eb; }
+.backup-divider {
+    height: 1px; background: var(--border, #e0e0e0); margin: 16px 0;
+}
+.backup-auto-section {
+    background: #f8f9fa; border-radius: 8px; padding: 14px;
+}
+.backup-auto-title {
+    font-size: 14px; font-weight: 600; margin-bottom: 8px; color: #333;
+}
+.backup-auto-status {
+    font-size: 12px; color: #888; margin-top: 6px;
+}
+.backup-auto-status.active { color: #4CAF50; }
+
+/* ===== Tab 导航 ===== */
+.tab-nav {
+    display: flex;
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    position: relative;
+    z-index: 50;
+}
+
+.tab-btn {
+    flex: 1;
+    padding: 12px 0;
+    border: none;
+    background: none;
+    font-size: 14px;
+    color: var(--text-light);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+    font-weight: 500;
+}
+
+.tab-btn.active {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.tab-btn.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 3px;
+    background: var(--accent);
+    border-radius: 2px;
+}
+
+/* ===== 内容区域 ===== */
+.tab-content {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    display: none;
+    padding: 12px;
+    padding-bottom: calc(20px + var(--safe-bottom));
+}
+
+.tab-content.active {
+    display: block;
+}
+
+/* ===== 缩放容器 ===== */
+.zoom-wrapper {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    background: #fff;
+    touch-action: none;
+}
+
+.zoom-wrapper .floor-plan {
+    transform-origin: 0 0;
+    transition: transform 0.15s ease-out;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+.zoom-wrapper .floor-plan.no-transition {
+    transition: none;
+}
+
+.zoom-controls {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 8px;
+}
+
+.zoom-btn {
+    width: 42px;
+    height: 42px;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow);
+    transition: transform 0.1s;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+}
+
+.zoom-btn:active {
+    transform: scale(0.88);
+}
+
+/* ===== 平面图 ===== */
+.floor-plan {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: #fff;
+    overflow: hidden;
+    padding: 0;
+}
+
+.fp-cell {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1.5px solid #555;
+    overflow: hidden;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+
+/* 装饰元素：空调、窗、墙、工作台、零食架 */
+.fp-element {
+    background: repeating-linear-gradient(
+        135deg,
+        #eceff1,
+        #eceff1 6px,
+        #e0e4e7 6px,
+        #e0e4e7 12px
+    );
+    color: #455a64;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    border-color: #78909c;
+    background-color: #f5f7f8;
+}
+
+.fp-element-label {
+    font-size: clamp(10px, 2.5vmin, 14px);
+    letter-spacing: 1px;
+    font-weight: 700;
+    color: #546e7a;
+}
+
+/* 可点击桌台 */
+.fp-table {
+    cursor: pointer;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    border-radius: 4px;
+}
+
+.fp-table:active {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 2px rgba(15, 52, 96, 0.4);
+    z-index: 10;
+}
+
+/* 状态边框颜色 */
+.fp-table.status-free       { border-color: var(--color-free); background: linear-gradient(180deg, #f4fce8 0%, #e8f5d8 100%); }
+.fp-table.status-occupied   { border-color: #FFC107;          background: linear-gradient(180deg, #fffbe6 0%, #fff3b0 100%); }
+.fp-table.status-overtime   { border-color: var(--color-overtime); background: linear-gradient(180deg, #ffe6e6 0%, #ffcccc 100%); }
+.fp-table.status-novoucher  { border-color: var(--color-novoucher); background: linear-gradient(180deg, #ffeaea 0%, #ffd6d6 100%); }
+.fp-table.status-reserved   { border-color: var(--color-reserved); background: linear-gradient(180deg, #e6f2ff 0%, #cce4ff 100%); }
+
+.fp-table-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1px 3px;
+    background: rgba(255, 255, 255, 0.7);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    flex-shrink: 0;
+    min-height: 14px;
+    gap: 2px;
+}
+
+.fp-table-num {
+    font-size: clamp(8px, 1.5vmin, 11px);
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.fp-table-tags {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.fp-status-tag {
+    font-size: clamp(7px, 1.3vmin, 9px);
+    padding: 0 3px;
+    border-radius: 6px;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.fp-status-tag.tag-free       { background: var(--color-free); }
+.fp-status-tag.tag-occupied   { background: #FFC107; color: #333; }
+.fp-status-tag.tag-overtime   { background: var(--color-overtime); }
+.fp-status-tag.tag-novoucher  { background: var(--color-novoucher); }
+.fp-status-tag.tag-reserved   { background: var(--color-reserved); }
+
+.tag-reserved-mini {
+    background: var(--color-reserved);
+    color: #fff;
+    padding: 0 3px;
+    border-radius: 6px;
+    font-size: clamp(7px, 1.3vmin, 9px);
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.fp-table-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1px;
+    gap: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.fp-empty-hint {
+    color: transparent;
+    font-size: 9px;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.fp-countdown {
+    font-size: clamp(9px, 2vmin, 14px);
+    font-weight: 800;
+    font-family: 'SF Mono', 'Courier New', monospace;
+    color: var(--accent);
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.fp-countdown.warning {
+    color: var(--color-overtime);
+    animation: blink 1s infinite;
+}
+
+.fp-time-range {
+    font-size: clamp(7px, 1.3vmin, 9px);
+    color: var(--text-secondary);
+    font-family: 'SF Mono', 'Courier New', monospace;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.fp-res-hint {
+    font-size: clamp(8px, 1.6vmin, 11px);
+    color: var(--color-reserved);
+    font-weight: 700;
+    font-family: 'SF Mono', 'Courier New', monospace;
+    white-space: nowrap;
+}
+
+.fp-res-hint.with-timing {
+    font-size: clamp(6px, 1.2vmin, 9px);
+    border-top: 1px solid rgba(0,0,0,0.1);
+    padding-top: 1px;
+    margin-top: 1px;
+    width: 100%;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 合并单元 (17/18, 19/20) 内部行 */
+.fp-group-body {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: 2px;
+}
+
+.fp-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: 100%;
+    overflow: hidden;
+}
+
+.fp-group-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1px 4px;
+    background: rgba(255, 255, 255, 0.6);
+    border-radius: 3px;
+    font-size: clamp(9px, 1.7vmin, 12px);
+    gap: 4px;
+    min-height: 18px;
+}
+
+.fp-group-id {
+    font-weight: 700;
+    color: var(--accent);
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.fp-group-countdown {
+    font-weight: 700;
+    font-family: 'SF Mono', 'Courier New', monospace;
+    color: var(--accent-light);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(9px, 1.6vmin, 11px);
+}
+
+.fp-group-countdown.warning {
+    color: var(--color-overtime);
+    animation: blink 1s infinite;
+}
+
+/* 平面图响应式：在窄屏上整体缩放 */
+@media (max-width: 480px) {
+    .floor-plan {
+        aspect-ratio: 16 / 10;
+    }
+}
+
+/* ===== 平板 / 桌面端分栏布局 ===== */
+.main-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+}
+
+.floor-section {
+    flex-shrink: 0;
+}
+
+.detail-panel {
+    display: none;
+    background: #fff;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.detail-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    min-height: 200px;
+    color: #ccc;
+}
+
+.placeholder-icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+    opacity: 0.5;
+}
+
+.placeholder-text {
+    font-size: 14px;
+    color: #bbb;
+    text-align: center;
+    line-height: 1.6;
+}
+
+/* 平板横屏：左右分栏 */
+@media (min-width: 900px) {
+    .main-layout {
+        flex-direction: row;
+        align-items: flex-start;
+    }
+
+    .floor-section {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .floor-plan {
+        max-width: none;
+        aspect-ratio: 4 / 3;
+    }
+
+    .detail-panel {
+        display: flex;
+        flex-direction: column;
+        width: 380px;
+        max-height: calc(100vh - 140px);
+        position: sticky;
+        top: 0;
+        flex-shrink: 0;
+    }
+
+    .detail-panel.has-content .detail-placeholder {
+        display: none;
+    }
+
+    .detail-card {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+
+    .detail-card .card-header {
+        padding: 16px 18px;
+        flex-shrink: 0;
+    }
+
+    .detail-card .card-body {
+        padding: 14px 18px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .detail-card .info-row {
+        font-size: 15px;
+        padding: 6px 0;
+    }
+
+    .detail-card .card-actions {
+        padding: 14px 18px;
+        gap: 10px;
+    }
+
+    .detail-card .btn {
+        font-size: 16px;
+        padding: 14px 0;
+    }
+
+    .detail-card .section-label {
+        font-size: 13px;
+    }
+
+    .detail-card .table-number .num {
+        font-size: 24px;
+    }
+
+    /* 平板弹窗居中 */
+    .modal-content {
+        max-width: 520px;
+        border-radius: 16px;
+        align-self: center;
+        max-height: 80vh;
+    }
+
+    .modal-overlay.show {
+        align-items: center;
+    }
+
+    /* 提示文字更新 */
+    .floor-legend .legend-tap-hint {
+        display: block;
+    }
+}
+
+/* 大桌面端 */
+@media (min-width: 1400px) {
+    .floor-plan {
+        aspect-ratio: 3 / 2;
+    }
+
+    .detail-panel {
+        width: 420px;
+    }
+}
+
+/* ===== 平面图图例 ===== */
+.floor-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 12px 14px;
+    margin-top: 10px;
+    background: #fff;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.legend-color {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    flex-shrink: 0;
+}
+
+.legend-color.free       { background: var(--color-free); }
+.legend-color.occupied   { background: #FFC107; }
+.legend-color.overtime   { background: var(--color-overtime); }
+.legend-color.novoucher  { background: var(--color-novoucher); }
+.legend-color.reserved   { background: var(--color-reserved); }
+.legend-color.element    {
+    background: repeating-linear-gradient(
+        135deg,
+        #eceff1,
+        #eceff1 3px,
+        #cfd8dc 3px,
+        #cfd8dc 6px
+    );
+    border-color: #78909c;
+}
+
+.legend-tap-hint {
+    margin-left: auto;
+    color: var(--text-light);
+    font-size: 11px;
+}
+
+/* ===== 桌台卡片 ===== */
+.table-card {
+    background: var(--bg-card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    transition: transform 0.15s;
+    border-left: 5px solid #ccc;
+}
+
+.table-card:active {
+    transform: scale(0.98);
+}
+
+.table-card.status-free { border-left-color: var(--color-free); }
+.table-card.status-occupied { border-left-color: #FFC107; }
+.table-card.status-overtime { border-left-color: var(--color-overtime); }
+.table-card.status-novoucher { border-left-color: var(--color-novoucher); }
+.table-card.status-reserved { border-left-color: var(--color-reserved); }
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 14px;
+    background: #f8f9fa;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.table-number {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.table-number .num {
+    color: var(--accent);
+    font-size: 22px;
+}
+
+.status-tag {
+    font-size: 12px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.tag-free { background: var(--color-free); }
+.tag-occupied { background: #FFC107; color: #333; }
+.tag-overtime { background: var(--color-overtime); }
+.tag-novoucher { background: var(--color-novoucher); }
+.tag-reserved { background: var(--color-reserved); }
+
+.card-body {
+    padding: 10px 14px;
+}
+
+.info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    font-size: 13px;
+}
+
+.info-label {
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.info-value {
+    color: var(--text-primary);
+    font-weight: 500;
+    text-align: right;
+}
+
+.info-value.highlight {
+    color: var(--accent-light);
+    font-weight: 700;
+}
+
+.card-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px solid #f0f0f0;
+}
+
+.action-row {
+    display: flex;
+    gap: 8px;
+}
+
+/* 分区标签 */
+.section-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+    margin-top: 2px;
+}
+
+.section-label:first-child {
+    margin-top: 0;
+}
+
+/* 分区分隔线 */
+.section-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #e0e0e0, transparent);
+    margin: 8px 0 4px;
+}
+
+/* 状态标签组 */
+.status-tags {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+/* ===== 按钮 ===== */
+.btn {
+    flex: 1;
+    padding: 10px 0;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+
+.btn:active {
+    transform: scale(0.95);
+    opacity: 0.85;
+}
+
+.btn-start {
+    background: linear-gradient(135deg, #4CAF50, #45a049);
+    color: #fff;
+}
+
+.btn-end {
+    background: linear-gradient(135deg, #f44336, #d32f2f);
+    color: #fff;
+}
+
+.btn-reserve {
+    background: linear-gradient(135deg, #2196F3, #1976D2);
+    color: #fff;
+}
+
+.btn-arrive {
+    background: linear-gradient(135deg, #4CAF50, #45a049);
+    color: #fff;
+}
+
+.btn-cancel {
+    background: linear-gradient(135deg, #9E9E9E, #757575);
+    color: #fff;
+}
+
+.btn-edit-res {
+    background: linear-gradient(135deg, #2196F3, #1976D2);
+    color: #fff;
+}
+
+.btn-pause {
+    background: linear-gradient(135deg, #FF9800, #F57C00);
+    color: #fff;
+}
+
+.btn-resume {
+    background: linear-gradient(135deg, #4CAF50, #45a049);
+    color: #fff;
+}
+
+.fp-elapsed {
+    font-size: 14px;
+    font-weight: 700;
+    color: #2196F3;
+    font-variant-numeric: tabular-nums;
+}
+
+.fp-elapsed.paused {
+    color: #FF9800;
+}
+
+.btn-detail {
+    background: linear-gradient(135deg, #607D8B, #455A64);
+    color: #fff;
+}
+
+.btn-transfer {
+    background: linear-gradient(135deg, #FF9800, #F57C00);
+    color: #fff;
+}
+
+.btn-confirm {
+    background: linear-gradient(135deg, #4CAF50, #45a049);
+    color: #fff;
+}
+
+.btn-secondary {
+    background: #e0e0e0;
+    color: #555;
+}
+
+.btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ===== 弹窗 ===== */
+.modal-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 1000;
+    display: none;
+    justify-content: center;
+    align-items: flex-end;
+    animation: fadeIn 0.2s ease;
+}
+
+.modal-overlay.show {
+    display: flex;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.modal-content {
+    background: #fff;
+    width: 100%;
+    max-width: 500px;
+    max-height: 85vh;
+    border-radius: 16px 16px 0 0;
+    overflow-y: auto;
+    animation: slideUp 0.3s ease;
+}
+
+.modal-small {
+    max-width: 400px;
+    border-radius: 16px;
+    margin: auto;
+}
+
+@keyframes slideUp {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: #fff;
+    z-index: 10;
+}
+
+.modal-header h2 {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.modal-close {
+    background: none;
+    border: none;
+    font-size: 28px;
+    color: var(--text-light);
+    cursor: pointer;
+    line-height: 1;
+    padding: 0 4px;
+}
+
+.modal-body {
+    padding: 20px;
+}
+
+/* ===== 表单 ===== */
+.form-group {
+    margin-bottom: 16px;
+}
+
+.form-label {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+
+.form-input,
+.form-select {
+    width: 100%;
+    padding: 12px 14px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    font-size: 16px;
+    color: var(--text-primary);
+    background: #fff;
+    transition: border-color 0.2s;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.form-input:focus,
+.form-select:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.form-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    padding-right: 36px;
+}
+
+.form-info {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+}
+
+.form-info-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    font-size: 14px;
+}
+
+.form-info-label {
+    color: var(--text-secondary);
+}
+
+.form-info-value {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+/* 开始时间编辑 */
+.start-time-display {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-edit-time {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.2s;
+}
+
+.btn-edit-time:active {
+    opacity: 0.8;
+}
+
+.start-time-edit-group {
+    margin-top: 8px;
+    margin-bottom: 4px;
+}
+
+.start-time-edit-group .form-input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    font-size: 15px;
+    color: var(--text-primary);
+    background: #fff;
+}
+
+.start-time-edit-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.btn-save-time {
+    flex: 1;
+    padding: 10px 0;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    background: linear-gradient(135deg, #4CAF50, #45a049);
+    color: #fff;
+}
+
+.btn-save-time:active {
+    opacity: 0.85;
+}
+
+.btn-sm {
+    flex: 1;
+    padding: 10px 0;
+}
+
+.confirm-message {
+    font-size: 16px;
+    color: var(--text-primary);
+    text-align: center;
+    padding: 12px 0 20px;
+    line-height: 1.6;
+}
+
+.confirm-buttons {
+    display: flex;
+    gap: 12px;
+}
+
+.confirm-buttons .btn {
+    flex: 1;
+    padding: 12px 0;
+}
+
+/* ===== 页面内提醒横幅 ===== */
+.alert-banner {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(135deg, #e94560, #f76b8a);
+    color: #fff;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 3000;
+    transform: translateY(-100%);
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 4px 20px rgba(233,69,96,0.4);
+}
+
+.alert-banner.show {
+    transform: translateY(0);
+}
+
+.alert-banner-icon {
+    font-size: 28px;
+    flex-shrink: 0;
+    animation: alertPulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes alertPulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.25); }
+}
+
+.alert-banner-body {
+    flex: 1;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.alert-banner-close {
+    background: rgba(255,255,255,0.25);
+    border: none;
+    color: #fff;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+.alert-banner-close:active {
+    background: rgba(255,255,255,0.4);
+}
+
+/* ===== Toast ===== */
+.toast {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: rgba(0,0,0,0.85);
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 24px;
+    font-size: 14px;
+    z-index: 2000;
+    transition: transform 0.3s ease;
+    pointer-events: none;
+    max-width: 90%;
+    text-align: center;
+}
+
+.toast.show {
+    transform: translateX(-50%) translateY(0);
+}
+
+/* ===== 预约信息 ===== */
+.reserve-info {
+    padding: 10px 14px;
+    font-size: 13px;
+}
+
+.reserve-info .info-row {
+    padding: 5px 0;
+}
+
+/* ===== 响应式 ===== */
+@media (min-width: 768px) {
+    .modal-content {
+        max-width: 600px;
+        border-radius: 16px;
+        align-self: center;
+    }
+}
+
+/* 大屏：桌面浏览器更宽，平面图按比例占满 */
+@media (min-width: 1024px) {
+    .floor-plan {
+        max-width: 720px;
+        margin: 0 auto;
+    }
+}
+
+/* ===== 滚动条隐藏 ===== */
+.tab-content::-webkit-scrollbar {
+    width: 0;
+    display: none;
+}
+
+/* ===== 时间显示 ===== */
+.time-display {
+    font-family: 'SF Mono', 'Courier New', monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.countdown {
+    font-size: 16px;
+    font-weight: 700;
+    font-family: 'SF Mono', 'Courier New', monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.countdown.warning {
+    color: var(--color-overtime);
+    animation: blink 1s infinite;
+}
+
+@keyframes blink {
+    50% { opacity: 0.5; }
+}
+
+/* ===== 空状态提示 ===== */
+.empty-hint {
+    text-align: center;
+    color: var(--text-light);
+    padding: 40px 20px;
+    font-size: 14px;
+}
+
+/* ===== 统计面板 ===== */
+.stats-panel {
+    padding: 4px 0;
+}
+
+/* 日期筛选 */
+.stats-filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+}
+
+.stats-date {
+    flex: 1;
+    padding: 8px 10px;
+    font-size: 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-primary);
+    background: #fafafa;
+}
+
+.stats-date:focus {
+    border-color: var(--accent);
+    outline: none;
+    background: #fff;
+}
+
+.stats-date-sep {
+    color: var(--text-light);
+    font-size: 13px;
+    flex-shrink: 0;
+}
+
+/* 汇总卡片 */
+.stats-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.summary-card {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 14px 12px;
+    text-align: center;
+    box-shadow: var(--shadow);
+}
+
+.summary-card .card-value {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1.2;
+}
+
+.summary-card .card-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 4px;
+}
+
+/* 统计分组 */
+.stats-section {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+}
+
+.stats-section-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+/* 统计表格 */
+.stats-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.stats-table th {
+    text-align: left;
+    padding: 8px 6px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-bottom: 2px solid #f0f0f0;
+    white-space: nowrap;
+}
+
+.stats-table td {
+    padding: 10px 6px;
+    color: var(--text-primary);
+    border-bottom: 1px solid #f5f5f5;
+    white-space: nowrap;
+}
+
+.stats-table tr:last-child td {
+    border-bottom: none;
+}
+
+.stats-table .col-count {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.stats-table .col-duration {
+    font-weight: 600;
+    color: var(--accent-light);
+}
+
+.stats-table .col-bar-wrap {
+    width: 100%;
+    min-width: 60px;
+}
+
+.stats-table .col-bar-bg {
+    height: 6px;
+    background: #f0f0f0;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.stats-table .col-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #4CAF50, #2196F3);
+    transition: width 0.4s ease;
+}
+
+/* 最近记录 */
+.stats-recent {
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.recent-item {
+    display: flex;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid #f5f5f5;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.recent-item:last-child {
+    border-bottom: none;
+}
+
+.recent-table {
+    background: var(--accent);
+    color: #fff;
+    min-width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.recent-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.recent-info .recent-date {
+    color: var(--text-light);
+    font-size: 11px;
+}
+
+.recent-info .recent-detail {
+    font-weight: 600;
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.recent-duration {
+    font-weight: 700;
+    color: var(--accent-light);
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.empty-stats {
+    text-align: center;
+    color: var(--text-light);
+    padding: 30px 20px;
+    font-size: 14px;
+}
+
+/* ===== 转桌弹窗 ===== */
+.transfer-info {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.transfer-info-label {
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.transfer-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.transfer-item {
+    padding: 14px 4px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.2s;
+    border: 2px solid transparent;
+}
+
+.transfer-available {
+    background: #e8f5e9;
+    color: #2e7d32;
+    border-color: #4CAF50;
+}
+
+.transfer-available:active {
+    transform: scale(0.95);
+    background: #c8e6c9;
+}
+
+.transfer-disabled {
+    background: #f5f5f5;
+    color: #bbb;
+    border-color: #e0e0e0;
+    cursor: not-allowed;
+}
+
+.transfer-source {
+    background: #e3f2fd;
+    color: #1565c0;
+    border-color: #2196F3;
+    cursor: default;
+}
+
+.transfer-tag {
+    display: block;
+    font-size: 10px;
+    font-weight: 500;
+    margin-top: 2px;
+    opacity: 0.8;
+}
+
+/* 转桌类型选择器 */
+.transfer-type-tabs {
+    display: flex;
+    gap: 0;
+    margin-top: 14px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+}
+
+.transfer-type-tab {
+    flex: 1;
+    padding: 10px 4px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    background: #f5f7fa;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s;
+    border: none;
+    border-right: 1px solid var(--border);
+}
+
+.transfer-type-tab:last-child {
+    border-right: none;
+}
+
+.transfer-type-tab.active {
+    background: var(--accent);
+    color: #fff;
+}
+
+.transfer-type-tab:active {
+    transform: scale(0.97);
+}
+
+/* ===== 预约卡片样式 ===== */
+.res-item-card {
+    background: #f0f4ff;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-top: 4px;
+}
+
+.res-detail-item {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+}
+
+/* 预约表单中的已有预约列表 */
+.existing-reservations {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+}
+
+.existing-res-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    font-size: 13px;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.existing-res-item .res-wechat {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.res-duration {
+    background: #e3f2fd;
+    color: #1565c0;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+}
+</style>
 </head>
 <body>
     <div id="app">
@@ -24,6 +1737,13 @@
                 </div>
             </div>
             <div class="header-stats">
+                <button class="backup-btn" id="backup-btn" onclick="openBackupModal()" title="数据备份">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                </button>
                 <button class="notify-btn" id="notify-btn" onclick="toggleNotification()" title="通知状态">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -36,10 +1756,44 @@
             </div>
         </header>
 
+        <!-- 页面内提醒横幅（Notification API 不可用时的降级方案） -->
+        <div class="alert-banner" id="alert-banner">
+            <div class="alert-banner-icon">⏰</div>
+            <div class="alert-banner-body" id="alert-banner-text"></div>
+            <button class="alert-banner-close" onclick="dismissAlertBanner()">×</button>
+        </div>
+
         <!-- 合并页面：桌态 + 预约 -->
         <main class="tab-content active" id="tab-main">
-            <div class="table-list" id="status-list">
-                <!-- 动态生成 -->
+            <div class="main-layout">
+                <div class="floor-section">
+                    <div class="zoom-wrapper" id="zoom-wrapper">
+                        <div class="floor-plan" id="floor-plan">
+                            <!-- 动态生成 -->
+                        </div>
+                    </div>
+                    <div class="zoom-controls">
+                        <button class="zoom-btn" onclick="zoomOut()" aria-label="缩小">−</button>
+                        <button class="zoom-btn" onclick="zoomReset()" aria-label="重置">⟲</button>
+                        <button class="zoom-btn" onclick="zoomIn()" aria-label="放大">+</button>
+                        <span style="font-size:11px;color:#999;align-self:center;margin-left:4px;">双指缩放 · 双击复位</span>
+                    </div>
+                    <div class="floor-legend">
+                        <div class="legend-item"><span class="legend-color free"></span>空闲</div>
+                        <div class="legend-item"><span class="legend-color occupied"></span>占用</div>
+                        <div class="legend-item"><span class="legend-color overtime"></span>超时</div>
+                        <div class="legend-item"><span class="legend-color novoucher"></span>未核券</div>
+                        <div class="legend-item"><span class="legend-color reserved"></span>已预约</div>
+                        <div class="legend-item"><span class="legend-color element"></span>装饰元素</div>
+                        <div class="legend-tap-hint" id="legend-tap-hint">点击桌台查看详情 →</div>
+                    </div>
+                </div>
+                <div class="detail-panel" id="detail-panel">
+                    <div class="detail-placeholder">
+                        <div class="placeholder-icon">👆</div>
+                        <div class="placeholder-text">点击左侧桌台<br>查看详情</div>
+                    </div>
+                </div>
             </div>
         </main>
 
@@ -74,6 +1828,14 @@
                     </div>
                 </div>
 
+                <!-- 按时段统计 -->
+                <div class="stats-section">
+                    <div class="stats-section-title">按时段统计（计时桌数）</div>
+                    <div class="stats-table-wrap" id="stats-by-hour">
+                        <!-- 动态生成 -->
+                    </div>
+                </div>
+
                 <!-- 最近记录 -->
                 <div class="stats-section">
                     <div class="stats-section-title">最近记录</div>
@@ -83,6 +1845,43 @@
                 </div>
             </div>
         </main>
+    </div>
+
+    <!-- 数据备份弹窗 -->
+    <div class="modal-overlay" id="modal-backup" onclick="closeModal('modal-backup', event)">
+        <div class="modal-content modal-small" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2>数据备份</h2>
+                <button class="modal-close" onclick="closeModal('modal-backup')">&times;</button>
+            </div>
+            <div class="modal-body backup-modal-body">
+                <p class="backup-desc">清除浏览器缓存会删除本地数据，建议定期备份到文件。备份文件保存在设备上，不受浏览器缓存影响。</p>
+                <div class="backup-btn-row">
+                    <button class="backup-action-btn primary" onclick="exportData()">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        导出数据到文件
+                    </button>
+                    <button class="backup-action-btn secondary" onclick="document.getElementById('import-file-input').click()">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        从文件导入数据
+                    </button>
+                    <input type="file" id="import-file-input" accept=".json" style="display:none" onchange="importData(event)">
+                </div>
+                <div class="backup-divider"></div>
+                <div class="backup-auto-section" id="auto-backup-section" style="display:none">
+                    <div class="backup-auto-title">自动备份</div>
+                    <p style="font-size:12px;color:#888;line-height:1.5;margin-bottom:10px">开启后，每次数据变更自动保存到所选文件。清除浏览器缓存后，文件数据不受影响，可随时导入恢复。</p>
+                    <button class="backup-action-btn primary" id="auto-backup-toggle" onclick="setupAutoBackup()">开启自动备份</button>
+                    <div class="backup-auto-status" id="auto-backup-status">未开启</div>
+                </div>
+                <div id="auto-backup-unsupported" style="display:none">
+                    <div class="backup-auto-section">
+                        <div class="backup-auto-title">自动备份</div>
+                        <p style="font-size:12px;color:#999;line-height:1.5">当前浏览器不支持自动备份功能，请使用上方"导出数据"手动备份。建议每天结束营业前导出一次。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- 桌态详情弹窗 -->
@@ -111,6 +1910,19 @@
         </div>
     </div>
 
+    <!-- 转桌弹窗 -->
+    <div class="modal-overlay" id="modal-transfer" onclick="closeModal('modal-transfer', event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2 id="transfer-modal-title">转桌</h2>
+                <button class="modal-close" onclick="closeModal('modal-transfer')">&times;</button>
+            </div>
+            <div class="modal-body" id="transfer-modal-body">
+                <!-- 动态内容 -->
+            </div>
+        </div>
+    </div>
+
     <!-- Toast 提示 -->
     <div class="toast" id="toast"></div>
 
@@ -130,10 +1942,2767 @@
         </div>
     </div>
 
-    <script src="app.js"></script>
+    <script>/**
+ * 计时工具 APP
+ * 从 Excel VBA 宏转换而来
+ * 功能：20桌台计时管理 + 多预约管理 + 转桌 + 数据统计
+ */
+
+// ===== 常量 =====
+const TABLE_COUNT = 20;
+const DURATION_OPTIONS = ['1小时', '2小时', '3小时', '全天', '上午场', '周末上午场', '工作日下午场'];
+const AFTERNOON_SESSION_START = 13 * 60 + 55; // 工作日下午场可选起始：13:55
+const AFTERNOON_SESSION_END = 18 * 60;        // 工作日下午场可选截止：18:00
+// 双人位配对：17/18、19/20 互为同步桌（开始计时、消费时长、补时时长可同步）
+const DOUBLE_SEAT_PAIRS = { 17: 18, 18: 17, 19: 20, 20: 19 };
+
+// 获取当前可选的消费时长选项（工作日下午场仅 13:55-18:00 期间可选）
+// currentValue：当前已选值，若为'工作日下午场'则始终保留显示，避免已选值丢失
+// timeStr：可选，指定判断时间（如预约的到店时间）；不传则用当前时间
+function getAvailableDurationOptions(currentValue, timeStr) {
+    let checkDate = new Date();
+    if (timeStr) {
+        const d = new Date(timeStr);
+        if (!isNaN(d.getTime())) checkDate = d;
+    }
+    const minutes = checkDate.getHours() * 60 + checkDate.getMinutes();
+    const afternoonAvail = minutes >= AFTERNOON_SESSION_START && minutes <= AFTERNOON_SESSION_END;
+    return DURATION_OPTIONS.filter(o => {
+        if (o !== '工作日下午场') return true;
+        return afternoonAvail || currentValue === '工作日下午场';
+    });
+}
+
+// 预约弹窗：到店时间变化后，按新到店时间刷新消费时长选项
+function refreshResDurationOptions() {
+    const timeInput = document.getElementById('input-arrive-time');
+    const sel = document.getElementById('input-res-duration');
+    if (!sel) return;
+    const timeStr = timeInput ? timeInput.value : '';
+    const prev = sel.value;
+    const opts = getAvailableDurationOptions(prev, timeStr);
+    sel.innerHTML = '<option value="">不选</option>' +
+        opts.map(o => `<option value="${o}" ${prev === o ? 'selected' : ''}>${o}</option>`).join('');
+    // 已选工作日下午场但新到店时间不在窗口内时，清空选择并提示
+    if (prev === '工作日下午场' && !opts.includes('工作日下午场')) {
+        sel.value = '';
+        showToast('到店时间不在 13:55-18:00 范围内，已取消"工作日下午场"');
+    }
+}
+const VOUCHER_OPTIONS = ['否', '是'];
+const REFRESH_INTERVAL = 30000; // 30秒刷新
+const START_DELAY_MINUTES = 5; // 开始时间 = 当前时间 + 5分钟
+const NOTIFY_BEFORE_MINUTES = 5; // 预计结束前5分钟提醒
+const AUTO_END_HOUR = 21;        // 自动结束计时-小时
+const AUTO_END_MINUTE = 30;      // 自动结束计时-分钟
+const HISTORY_STORAGE_KEY = 'timer_app_history';
+
+// 颜色
+const COLORS = {
+    free: '#92D050',
+    occupied: '#FFFF00',
+    overtime: '#FF0000',
+    reserved: '#0070C0',
+    novoucher: '#FF4444'
+};
+
+// ===== 平面图布局配置 =====
+// 所有位置/尺寸均为百分比，基于父容器 (100% × 100%)
+// 元素定义：element 标识非交互装饰；table 标识可交互桌台
+// 平面图布局：四行等高，所有桌台统一 14%×25%
+const FLOOR_PLAN = [
+    // ===== 第 1 行 =====
+    { kind: 'element', label: '零食架', x: 0,    y: 0,  w: 16, h: 25 },
+    { kind: 'table',   id: 1,         x: 16,   y: 0,  w: 14, h: 25 },
+    { kind: 'table',   id: 2,         x: 30,   y: 0,  w: 14, h: 25 },
+    { kind: 'table',   id: 3,         x: 44,   y: 0,  w: 14, h: 25 },
+    { kind: 'table',   id: 4,         x: 58,   y: 0,  w: 14, h: 25 },
+    { kind: 'element', label: '空调',   x: 72,   y: 0,  w: 28, h: 25 },
+
+    // ===== 第 2 行 =====
+    { kind: 'table',   id: 5,         x: 0,    y: 25, w: 14, h: 25 },
+    { kind: 'table',   id: 6,         x: 14,   y: 25, w: 14, h: 25 },
+    { kind: 'table',   id: 7,         x: 28,   y: 25, w: 14, h: 25 },
+    { kind: 'table',   id: 8,         x: 42,   y: 25, w: 14, h: 25 },
+    { kind: 'table',   id: 9,         x: 56,   y: 25, w: 14, h: 25 },
+    { kind: 'table',   id: 10,        x: 70,   y: 25, w: 14, h: 25 },
+    { kind: 'element', label: '窗',     x: 84,   y: 25, w: 16, h: 25 },
+
+    // ===== 第 3 行 =====
+    { kind: 'table',   id: 11,        x: 0,    y: 50, w: 14, h: 25 },
+    { kind: 'table',   id: 12,        x: 14,   y: 50, w: 14, h: 25 },
+    { kind: 'table',   id: 13,        x: 28,   y: 50, w: 14, h: 25 },
+    { kind: 'table',   id: 14,        x: 42,   y: 50, w: 14, h: 25 },
+    { kind: 'table',   id: 15,        x: 56,   y: 50, w: 14, h: 25 },
+    { kind: 'table',   id: 16,        x: 70,   y: 50, w: 14, h: 25 },
+    { kind: 'element', label: '窗',     x: 84,   y: 50, w: 16, h: 25 },
+
+    // ===== 第 4 行：17-20 独立桌台，右侧与 16 号桌对齐 =====
+    { kind: 'element', label: '工作台', x: 0,  y: 75, w: 28, h: 25 },
+    { kind: 'table',   id: 17,        x: 28, y: 75, w: 14, h: 25 },
+    { kind: 'table',   id: 18,        x: 42, y: 75, w: 14, h: 25 },
+    { kind: 'table',   id: 19,        x: 56, y: 75, w: 14, h: 25 },
+    { kind: 'table',   id: 20,        x: 70, y: 75, w: 14, h: 25 },
+    { kind: 'element', label: '墙',    x: 84, y: 75, w: 16, h: 25 }
+];
+
+// 桌台 ID → 布局项的快速索引
+const TABLE_LAYOUT_INDEX = {};
+FLOOR_PLAN.forEach(item => {
+    if (item.kind === 'table') TABLE_LAYOUT_INDEX[item.id] = item;
+});
+
+// ===== 数据存储 =====
+const STORAGE_KEY = 'timer_app_data';
+
+function loadData() {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+        try {
+            const data = JSON.parse(raw);
+            return migrateData(data);
+        } catch(e) {
+            console.error('数据解析失败', e);
+        }
+    }
+    return initData();
+}
+
+// 数据迁移：兼容旧格式
+function migrateData(data) {
+    // 迁移预约格式：从单条改为列表
+    if (data.reservations && data.reservations.length > 0 && data.reservations[0].list === undefined) {
+        data.reservations = data.reservations.map(res => {
+            const list = [];
+            if (res.status === '已预约' && res.wechatId) {
+                list.push({
+                    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                    wechatId: res.wechatId,
+                    arrivalTime: res.arrivalTime,
+                    duration: '',
+                    endTime: null,
+                    status: '已预约'
+                });
+            }
+            return { id: res.id, list: list };
+        });
+    }
+    // 确保所有桌台字段完整
+    if (data.tables) {
+        data.tables.forEach(t => {
+            if (t.duration === undefined) t.duration = '';
+            if (t.extraTime === undefined) t.extraTime = '';
+            if (t.voucher === undefined) t.voucher = '';
+            if (t.paused === undefined) t.paused = false;
+            if (t.pauseStartTime === undefined) t.pauseStartTime = null;
+            if (t.totalPausedMs === undefined) t.totalPausedMs = 0;
+        });
+    }
+    // 确保预约列表存在
+    if (data.reservations) {
+        data.reservations.forEach(r => {
+            if (!r.list) r.list = [];
+        });
+    }
+    return data;
+}
+
+function initData() {
+    const data = {
+        tables: [],
+        reservations: []
+    };
+    for (let i = 1; i <= TABLE_COUNT; i++) {
+        data.tables.push({
+            id: i,
+            status: '空闲',
+            startTime: null,
+            duration: '',
+            extraTime: '',
+            endTime: null,
+            voucher: ''
+        });
+        data.reservations.push({
+            id: i,
+            list: []
+        });
+    }
+    return data;
+}
+
+function saveData() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+    triggerAutoBackup();
+}
+
+// ===== 历史记录 =====
+function loadHistory() {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (raw) {
+        try { return JSON.parse(raw); } catch(e) {}
+    }
+    return [];
+}
+
+function saveHistory() {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyData));
+    triggerAutoBackup();
+}
+
+// ===== 数据备份与恢复 =====
+// 所有 localStorage 数据备份到独立文件，清除浏览器缓存后可从文件恢复
+const BACKUP_VERSION = 2;
+let backupFileHandle = null;
+let autoBackupEnabled = false;
+
+// 收集所有 localStorage 数据用于备份
+function collectAllData() {
+    return {
+        version: BACKUP_VERSION,
+        exportTime: new Date().toISOString(),
+        keys: {
+            'timer_app_data': localStorage.getItem('timer_app_data'),
+            'timer_app_history': localStorage.getItem('timer_app_history'),
+            'timer_app_notified': localStorage.getItem('timer_app_notified'),
+            'timer_app_fallback_notify': localStorage.getItem('timer_app_fallback_notify')
+        }
+    };
+}
+
+// 从备份恢复数据
+function restoreFromBackup(backup) {
+    if (!backup || !backup.keys) {
+        showToast('备份文件格式错误');
+        return false;
+    }
+    for (const [key, value] of Object.entries(backup.keys)) {
+        if (value !== null && value !== undefined) {
+            localStorage.setItem(key, value);
+        }
+    }
+    return true;
+}
+
+// 手动导出：下载备份文件到设备
+function exportData() {
+    const backup = collectAllData();
+    const json = JSON.stringify(backup, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.download = '计时工具备份_' + dateStr + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    localStorage.setItem('timer_app_last_backup', new Date().toISOString());
+    showToast('数据已导出到文件');
+    updateBackupButtonState();
+}
+
+// 手动导入：从文件恢复数据
+function importData(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        try {
+            const backup = JSON.parse(e.target.result);
+            showConfirm('导入数据将覆盖当前所有数据，确定继续？', function() {
+                if (restoreFromBackup(backup)) {
+                    showToast('数据导入成功，正在刷新...');
+                    setTimeout(function() { window.location.reload(); }, 1000);
+                }
+            });
+        } catch(err) {
+            showToast('文件解析失败，请选择正确的备份文件');
+        }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+}
+
+// 打开备份弹窗
+function openBackupModal() {
+    var supported = 'showSaveFilePicker' in window;
+    document.getElementById('auto-backup-section').style.display = supported ? '' : 'none';
+    document.getElementById('auto-backup-unsupported').style.display = supported ? 'none' : '';
+    updateAutoBackupStatus();
+    openModal('modal-backup');
+}
+
+// ===== File System Access API 自动备份 =====
+// 如果浏览器支持，选择一次备份文件后，每次数据变更自动保存
+// 文件独立于浏览器缓存，清除缓存后文件仍在，可手动导入恢复
+
+// IndexedDB 存储 file handle（使跨会话保持自动备份）
+function openHandleDB() {
+    return new Promise(function(resolve, reject) {
+        var req = indexedDB.open('timer_app_handle_db', 1);
+        req.onupgradeneeded = function(e) {
+            e.target.result.createObjectStore('file_handles');
+        };
+        req.onsuccess = function(e) { resolve(e.target.result); };
+        req.onerror = function(e) { reject(e.target.error); };
+    });
+}
+
+async function saveFileHandleToDB(handle) {
+    var db = await openHandleDB();
+    return new Promise(function(resolve, reject) {
+        var tx = db.transaction('file_handles', 'readwrite');
+        tx.objectStore('file_handles').put(handle, 'backup_file');
+        tx.oncomplete = function() { resolve(); };
+        tx.onerror = function() { reject(tx.error); };
+    });
+}
+
+async function loadFileHandleFromDB() {
+    var db = await openHandleDB();
+    return new Promise(function(resolve, reject) {
+        var tx = db.transaction('file_handles', 'readonly');
+        var req = tx.objectStore('file_handles').get('backup_file');
+        req.onsuccess = function() { resolve(req.result || null); };
+        req.onerror = function() { reject(req.error); };
+    });
+}
+
+// 设置自动备份：让用户选择/创建备份文件
+async function setupAutoBackup() {
+    if (!('showSaveFilePicker' in window)) {
+        showToast('当前浏览器不支持自动备份，请使用手动导出');
+        return;
+    }
+    try {
+        backupFileHandle = await window.showSaveFilePicker({
+            suggestedName: '计时工具自动备份.json',
+            types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
+        });
+        await saveFileHandleToDB(backupFileHandle);
+        autoBackupEnabled = true;
+        await autoSaveToFile();
+        showToast('自动备份已开启，数据将自动保存到文件');
+        updateAutoBackupStatus();
+        updateBackupButtonState();
+    } catch(err) {
+        if (err.name !== 'AbortError') {
+            console.error('自动备份设置失败:', err);
+            showToast('自动备份设置失败');
+        }
+    }
+}
+
+// 自动保存数据到文件（静默执行，不阻塞 UI）
+async function autoSaveToFile() {
+    if (!autoBackupEnabled || !backupFileHandle) return;
+    try {
+        var backup = collectAllData();
+        var json = JSON.stringify(backup);
+        var writable = await backupFileHandle.createWritable();
+        await writable.write(json);
+        await writable.close();
+        localStorage.setItem('timer_app_last_backup', new Date().toISOString());
+    } catch(err) {
+        console.error('自动备份保存失败:', err);
+        if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+            autoBackupEnabled = false;
+        }
+    }
+}
+
+// 防抖：短时间内多次 saveData 只触发一次文件写入
+var autoBackupTimer = null;
+function triggerAutoBackup() {
+    if (!autoBackupEnabled) return;
+    if (autoBackupTimer) clearTimeout(autoBackupTimer);
+    autoBackupTimer = setTimeout(function() {
+        autoSaveToFile();
+    }, 1000);
+}
+
+// 更新自动备份状态显示
+function updateAutoBackupStatus() {
+    var el = document.getElementById('auto-backup-status');
+    var toggleBtn = document.getElementById('auto-backup-toggle');
+    if (!el) return;
+    if (autoBackupEnabled) {
+        var lastBackup = localStorage.getItem('timer_app_last_backup');
+        var timeStr = lastBackup ? new Date(lastBackup).toLocaleString('zh-CN') : '刚刚';
+        el.textContent = '已开启（最后备份: ' + timeStr + '）';
+        el.classList.add('active');
+        if (toggleBtn) {
+            toggleBtn.textContent = '关闭自动备份';
+            toggleBtn.onclick = function() { disableAutoBackup(); };
+        }
+    } else if (backupFileHandle) {
+        // 文件句柄存在但权限未授予（页面刷新后需重新授权）
+        el.textContent = '上次设置的备份文件存在，点击下方按钮恢复';
+        el.classList.remove('active');
+        if (toggleBtn) {
+            toggleBtn.textContent = '恢复自动备份';
+            toggleBtn.onclick = function() { restoreAutoBackup(); };
+        }
+    } else {
+        el.textContent = '未开启';
+        el.classList.remove('active');
+        if (toggleBtn) {
+            toggleBtn.textContent = '开启自动备份';
+            toggleBtn.onclick = function() { setupAutoBackup(); };
+        }
+    }
+}
+
+// 恢复自动备份（页面刷新后重新授权文件访问）
+async function restoreAutoBackup() {
+    if (!backupFileHandle) return;
+    try {
+        if (backupFileHandle.requestPermission) {
+            var perm = await backupFileHandle.requestPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') {
+                showToast('授权失败，请重试');
+                return;
+            }
+        }
+        autoBackupEnabled = true;
+        await autoSaveToFile();
+        showToast('自动备份已恢复');
+        updateAutoBackupStatus();
+        updateBackupButtonState();
+    } catch(err) {
+        console.error('恢复自动备份失败:', err);
+        showToast('恢复失败，请重新设置自动备份');
+    }
+}
+
+// 关闭自动备份
+function disableAutoBackup() {
+    autoBackupEnabled = false;
+    backupFileHandle = null;
+    // 从 IndexedDB 删除 handle
+    openHandleDB().then(function(db) {
+        var tx = db.transaction('file_handles', 'readwrite');
+        tx.objectStore('file_handles').delete('backup_file');
+    }).catch(function() {});
+    showToast('自动备份已关闭');
+    updateAutoBackupStatus();
+    updateBackupButtonState();
+}
+
+// 更新备份按钮状态（显示是否已开启自动备份）
+function updateBackupButtonState() {
+    var btn = document.getElementById('backup-btn');
+    if (!btn) return;
+    if (autoBackupEnabled) {
+        btn.classList.add('active');
+        btn.title = '数据备份（自动备份已开启）';
+    } else {
+        btn.classList.remove('active');
+        var lastBackup = localStorage.getItem('timer_app_last_backup');
+        if (lastBackup) {
+            var days = (Date.now() - new Date(lastBackup).getTime()) / 86400000;
+            btn.title = days > 1 ? '数据备份（上次备份已超过1天，建议备份）' : '数据备份';
+        } else {
+            btn.title = '数据备份（尚未备份）';
+        }
+    }
+}
+
+// 启动时恢复自动备份设置（从 IndexedDB 读取 file handle）
+async function initAutoBackup() {
+    if (!('showSaveFilePicker' in window)) {
+        updateBackupButtonState();
+        return;
+    }
+    try {
+        var handle = await loadFileHandleFromDB();
+        if (handle) {
+            // 检查权限
+            if (handle.queryPermission) {
+                var perm = await handle.queryPermission({ mode: 'readwrite' });
+                if (perm === 'granted') {
+                    backupFileHandle = handle;
+                    autoBackupEnabled = true;
+                } else {
+                    // 权限需要用户手势触发，保存句柄等待用户点击恢复
+                    backupFileHandle = handle;
+                    autoBackupEnabled = false;
+                }
+            } else {
+                backupFileHandle = handle;
+                autoBackupEnabled = true;
+            }
+        }
+    } catch(err) {
+        console.error('恢复自动备份失败:', err);
+    }
+    updateBackupButtonState();
+    // 如果有待恢复的自动备份，提示用户
+    if (backupFileHandle && !autoBackupEnabled) {
+        setTimeout(function() {
+            showToast('点击顶栏备份图标恢复自动备份', 4000);
+        }, 2500);
+    }
+}
+
+// 启动时检测数据是否为空（可能被清除缓存）
+function checkEmptyDataOnLaunch() {
+    var data = localStorage.getItem('timer_app_data');
+    if (!data) {
+        setTimeout(function() {
+            showConfirm('检测到本地数据为空，可能是浏览器缓存被清除。\n如有备份文件，请点击"确定"导入数据恢复。\n如无备份，点击"取消"开始使用空白数据。', function() {
+                    openBackupModal();
+            });
+        }, 800);
+    }
+}
+
+function recordHistory(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.startTime) return;
+
+    const actualEnd = new Date();
+    const startDt = new Date(table.startTime);
+    let elapsedMs = actualEnd - startDt;
+    // 扣除暂停时间
+    if (table.totalPausedMs) elapsedMs -= table.totalPausedMs;
+    if (table.paused && table.pauseStartTime) elapsedMs -= (actualEnd - new Date(table.pauseStartTime));
+    const durationSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+
+    const record = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        tableId: idx,
+        startTime: table.startTime,
+        endTime: actualEnd.toISOString(),
+        durationPlan: [table.duration, table.extraTime].filter(Boolean).join(' + ') || '未设置',
+        durationSeconds: durationSeconds,
+        date: startDt.toISOString().slice(0, 10),
+        voucher: table.voucher
+    };
+
+    historyData.unshift(record);
+    saveHistory();
+}
+
+// ===== 全局状态 =====
+let appData = loadData();
+let historyData = loadHistory();
+let confirmAction = null;
+let confirmCancelAction = null;
+let refreshTimer = null;
+let notifiedKeys = {};
+let currentView = 'main';
+
+// ===== 通知系统 =====
+// 支持 Native Notification API 和页面内降级提醒两种模式
+const NATIVE_NOTIFY = ('Notification' in window);
+const FALLBACK_KEY = 'timer_app_fallback_notify';
+
+function isFallbackEnabled() {
+    return localStorage.getItem(FALLBACK_KEY) === '1';
+}
+
+function setFallbackEnabled(on) {
+    localStorage.setItem(FALLBACK_KEY, on ? '1' : '0');
+}
+
+// 判断通知是否整体可用（原生已授权 或 降级已开启）
+function isNotifyActive() {
+    if (NATIVE_NOTIFY && Notification.permission === 'granted') return true;
+    if (!NATIVE_NOTIFY && isFallbackEnabled()) return true;
+    return false;
+}
+
+function updateNotifyButton() {
+    const btn = document.getElementById('notify-btn');
+    if (!btn) return;
+    btn.style.display = '';
+    btn.className = 'notify-btn';
+    if (NATIVE_NOTIFY) {
+        if (Notification.permission === 'granted') {
+            btn.classList.add('active');
+            btn.title = '通知已开启';
+        } else if (Notification.permission === 'denied') {
+            btn.classList.add('blocked');
+            btn.title = '通知已禁用（请在浏览器设置中开启）';
+        } else {
+            btn.title = '点击开启通知提醒';
+        }
+    } else {
+        // 浏览器不支持 Notification API，使用页面内降级提醒
+        if (isFallbackEnabled()) {
+            btn.classList.add('active');
+            btn.title = '页面内提醒已开启';
+        } else {
+            btn.title = '点击开启页面内提醒';
+        }
+    }
+}
+
+function toggleNotification() {
+    if (NATIVE_NOTIFY) {
+        if (Notification.permission === 'granted') {
+            showToast('通知已开启，桌台结束前5分钟将发送提醒');
+            return;
+        }
+        if (Notification.permission === 'denied') {
+            showToast('通知已被禁用，请在浏览器设置中重新开启通知权限', 4000);
+            return;
+        }
+        Notification.requestPermission().then(perm => {
+            updateNotifyButton();
+            if (perm === 'granted') {
+                showToast('通知已开启，将在桌台结束前5分钟提醒您');
+            } else if (perm === 'denied') {
+                showToast('通知权限被拒绝，无法发送提醒', 3000);
+            }
+        });
+    } else {
+        // 降级模式：切换页面内提醒开关
+        if (isFallbackEnabled()) {
+            setFallbackEnabled(false);
+            updateNotifyButton();
+            showToast('页面内提醒已关闭');
+        } else {
+            setFallbackEnabled(true);
+            updateNotifyButton();
+            // 初始化音频上下文（需要用户交互后才能播放）
+            initAudioContext();
+            showToast('页面内提醒已开启，将在桌台结束前5分钟提醒您');
+        }
+    }
+}
+
+function requestNotificationPermission() {
+    if (NATIVE_NOTIFY) {
+        updateNotifyButton();
+        if (Notification.permission === 'default') {
+            setTimeout(() => {
+                showToast('点击顶栏铃铛图标可开启桌台提醒通知', 3000);
+            }, 2000);
+        }
+    } else {
+        updateNotifyButton();
+        if (!isFallbackEnabled()) {
+            setTimeout(() => {
+                showToast('点击顶栏铃铛图标可开启桌台提醒通知', 3000);
+            }, 2000);
+        }
+    }
+}
+
+// ===== 页面内降级提醒：横幅 + 声音 + 震动 =====
+let audioCtx = null;
+
+function initAudioContext() {
+    if (audioCtx) return;
+    try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch(e) {
+        // 静默失败
+    }
+}
+
+function playAlertSound() {
+    if (!audioCtx) initAudioContext();
+    if (!audioCtx) return;
+    // 连续三声短促 beep
+    for (let i = 0; i < 3; i++) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.frequency.value = 880;
+        osc.type = 'sine';
+        const t = audioCtx.currentTime + i * 0.3;
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
+        gain.gain.linearRampToValueAtTime(0, t + 0.2);
+        osc.start(t);
+        osc.stop(t + 0.25);
+    }
+}
+
+function showAlertBanner(msg) {
+    const banner = document.getElementById('alert-banner');
+    const text = document.getElementById('alert-banner-text');
+    text.textContent = msg;
+    banner.classList.add('show');
+    // 震动
+    if ('vibrate' in navigator) {
+        navigator.vibrate([200, 100, 200, 100, 200]);
+    }
+    // 声音
+    playAlertSound();
+    // 30 秒后自动消失
+    clearTimeout(banner._timer);
+    banner._timer = setTimeout(() => dismissAlertBanner(), 30000);
+}
+
+function dismissAlertBanner() {
+    const banner = document.getElementById('alert-banner');
+    banner.classList.remove('show');
+    clearTimeout(banner._timer);
+}
+
+function sendTableNotification(tableId, remainingMinutes) {
+    if (!isNotifyActive()) return;
+    const msg = remainingMinutes <= 0
+        ? `桌号 ${tableId} 已到预计结束时间，请及时处理！`
+        : `桌号 ${tableId} 预计将在 ${remainingMinutes} 分钟后结束，请留意！`;
+
+    if (NATIVE_NOTIFY && Notification.permission === 'granted') {
+        // 原生通知
+        const notification = new Notification('⏰ 计时提醒', {
+            body: msg,
+            icon: 'icon-192.png',
+            tag: `table-${tableId}-reminder`,
+            requireInteraction: true,
+            vibrate: [200, 100, 200]
+        });
+        notification.onclick = function() {
+            window.focus();
+            showTableDetail(tableId);
+            notification.close();
+        };
+    }
+
+    // 页面内降级提醒（始终执行，确保即使用户切到后台也能看到横幅）
+    showAlertBanner(msg);
+}
+
+function checkNotifications() {
+    if (!isNotifyActive()) return;
+    const now = new Date();
+    appData.tables.forEach(table => {
+        if (!table.startTime || !table.endTime || table.voucher !== '是' || table.status !== '占用') return;
+        const endTime = new Date(table.endTime);
+        const diffMs = endTime - now;
+        const diffMinutes = Math.floor(diffMs / 60000);
+        const notifyKey = `${table.id}_${table.endTime}`;
+        if (diffMinutes >= 0 && diffMinutes <= NOTIFY_BEFORE_MINUTES) {
+            if (notifiedKeys[notifyKey]) return;
+            sendTableNotification(table.id, diffMinutes);
+            notifiedKeys[notifyKey] = table.endTime;
+            saveNotifiedKeys();
+        }
+        if (diffMinutes > NOTIFY_BEFORE_MINUTES && notifiedKeys[notifyKey]) {
+            delete notifiedKeys[notifyKey];
+            saveNotifiedKeys();
+        }
+    });
+    const activeEndTimes = new Set(
+        appData.tables
+            .filter(t => t.voucher === '是' && t.endTime && t.status === '占用')
+            .map(t => `${t.id}_${t.endTime}`)
+    );
+    let cleaned = false;
+    Object.keys(notifiedKeys).forEach(k => {
+        if (!activeEndTimes.has(k)) {
+            delete notifiedKeys[k];
+            cleaned = true;
+        }
+    });
+    if (cleaned) saveNotifiedKeys();
+}
+
+function resetNotification(tableId) {
+    const keysToDelete = Object.keys(notifiedKeys).filter(k => k.startsWith(`${tableId}_`));
+    if (keysToDelete.length > 0) {
+        keysToDelete.forEach(k => delete notifiedKeys[k]);
+        saveNotifiedKeys();
+    }
+}
+
+const NOTIFIED_STORAGE_KEY = 'timer_app_notified';
+function saveNotifiedKeys() {
+    localStorage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(notifiedKeys));
+    triggerAutoBackup();
+}
+function loadNotifiedKeys() {
+    const raw = localStorage.getItem(NOTIFIED_STORAGE_KEY);
+    if (raw) {
+        try { notifiedKeys = JSON.parse(raw); } catch(e) { notifiedKeys = {}; }
+    }
+}
+
+// ===== Toast 提示 =====
+function showToast(msg, duration = 2000) {
+    const toast = document.getElementById('toast');
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => toast.classList.remove('show'), duration);
+}
+
+// ===== 弹窗 =====
+function openModal(id) {
+    document.getElementById(id).classList.add('show');
+}
+function closeModal(id, event) {
+    if (event && event.target !== event.currentTarget) return;
+    document.getElementById(id).classList.remove('show');
+}
+function showConfirm(message, callback, cancelCallback) {
+    document.getElementById('confirm-message').textContent = message;
+    confirmAction = callback;
+    confirmCancelAction = cancelCallback || null;
+    openModal('modal-confirm');
+}
+function confirmCallback(result) {
+    closeModal('modal-confirm');
+    // 先取出并清空全局回调，再执行——确保回调内部再次 showConfirm 的嵌套弹窗不被误清空
+    const action = confirmAction;
+    const cancelAction = confirmCancelAction;
+    confirmAction = null;
+    confirmCancelAction = null;
+    if (action && result) action();
+    else if (cancelAction && !result) cancelAction();
+}
+
+// ===== 时间工具 =====
+function parseDuration(dur) {
+    if (!dur || dur === '') return 0;
+    if (dur === '1小时') return 1;
+    if (dur === '2小时') return 2;
+    if (dur === '3小时') return 3;
+    if (dur === '全天') return -1;
+    if (dur === '上午场') return -2; // 特殊：固定14:00
+    if (dur === '周末上午场') return -3; // 特殊：固定13:00
+    if (dur === '工作日下午场') return -4; // 特殊：固定18:00
+    return 0;
+}
+
+// 计算计时结束时间
+function calculateEndTime(startTime, dur1, dur2) {
+    if ((!dur1 || dur1 === '') && (!dur2 || dur2 === '')) return null;
+
+    // 上午场作为消费时长：结束时间 = 当天14:00
+    if (dur1 === '上午场') {
+        const d = new Date(startTime);
+        d.setHours(14, 0, 0, 0);
+        // 有补时时长，从14:00开始计算
+        if (dur2 && dur2 !== '') {
+            if (dur2 === '全天') {
+                d.setHours(21, 30, 0, 0);
+            } else if (dur2 === '上午场') {
+                // 保持14:00
+            } else {
+                const h2 = parseDuration(dur2);
+                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+            }
+        }
+        return d.toISOString();
+    }
+
+    // 周末上午场作为消费时长：结束时间 = 当天13:00
+    if (dur1 === '周末上午场') {
+        const d = new Date(startTime);
+        d.setHours(13, 0, 0, 0);
+        // 有补时时长，从13:00开始计算
+        if (dur2 && dur2 !== '') {
+            if (dur2 === '全天') {
+                d.setHours(21, 30, 0, 0);
+            } else if (dur2 === '上午场' || dur2 === '周末上午场') {
+                // 保持13:00
+            } else {
+                const h2 = parseDuration(dur2);
+                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+            }
+        }
+        return d.toISOString();
+    }
+
+    // 工作日下午场作为消费时长：结束时间 = 当天18:00
+    if (dur1 === '工作日下午场') {
+        const d = new Date(startTime);
+        d.setHours(18, 0, 0, 0);
+        // 有补时时长，从18:00开始计算
+        if (dur2 && dur2 !== '') {
+            if (dur2 === '全天') {
+                d.setHours(21, 30, 0, 0);
+            } else if (dur2 === '上午场' || dur2 === '周末上午场' || dur2 === '工作日下午场') {
+                // 保持18:00
+            } else {
+                const h2 = parseDuration(dur2);
+                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+            }
+        }
+        return d.toISOString();
+    }
+
+    // 全天
+    if (dur1 === '全天' || dur2 === '全天') {
+        const d = new Date(startTime);
+        d.setHours(21, 30, 0, 0);
+        return d.toISOString();
+    }
+
+    const h1 = parseDuration(dur1);
+    const h2 = parseDuration(dur2);
+
+    // 上午场作为补时时长
+    if (dur2 === '上午场') {
+        const d = new Date(startTime);
+        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        // 如果结束时间在14:00之前，设为14:00
+        if (d.getHours() < 14) {
+            d.setHours(14, 0, 0, 0);
+        }
+        return d.toISOString();
+    }
+
+    // 周末上午场作为补时时长
+    if (dur2 === '周末上午场') {
+        const d = new Date(startTime);
+        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        // 如果结束时间在13:00之前，设为13:00
+        if (d.getHours() < 13) {
+            d.setHours(13, 0, 0, 0);
+        }
+        return d.toISOString();
+    }
+
+    // 工作日下午场作为补时时长
+    if (dur2 === '工作日下午场') {
+        const d = new Date(startTime);
+        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        // 如果结束时间在18:00之前，设为18:00
+        if (d.getHours() < 18) {
+            d.setHours(18, 0, 0, 0);
+        }
+        return d.toISOString();
+    }
+
+    if (h1 < 0 || h2 < 0) return null;
+
+    const end = new Date(startTime);
+    end.setTime(end.getTime() + (h1 + h2) * 3600000);
+    return end.toISOString();
+}
+
+// 计算预约结束时间（从到店时间 + 时长）
+function calculateResEndTime(arrivalTime, duration) {
+    if (!duration || duration === '') return null;
+    const start = new Date(arrivalTime);
+
+    if (duration === '上午场') {
+        const d = new Date(start);
+        d.setHours(14, 0, 0, 0);
+        return d.toISOString();
+    }
+    if (duration === '周末上午场') {
+        const d = new Date(start);
+        d.setHours(13, 0, 0, 0);
+        return d.toISOString();
+    }
+    if (duration === '工作日下午场') {
+        const d = new Date(start);
+        d.setHours(18, 0, 0, 0);
+        return d.toISOString();
+    }
+    if (duration === '全天') {
+        const d = new Date(start);
+        d.setHours(21, 30, 0, 0);
+        return d.toISOString();
+    }
+    const h = parseDuration(duration);
+    if (h <= 0) return null;
+    const d = new Date(start);
+    d.setTime(d.getTime() + h * 3600000);
+    return d.toISOString();
+}
+
+function formatDateTime(isoStr) {
+    if (!isoStr) return '--';
+    const d = new Date(isoStr);
+    const y = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const da = String(d.getDate()).padStart(2, '0');
+    const h = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${y}-${mo}-${da} ${h}:${mi}`;
+}
+
+function formatTime(isoStr) {
+    if (!isoStr) return '--';
+    const d = new Date(isoStr);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// ISO -> datetime-local (YYYY-MM-DDTHH:MM)
+function toDatetimeLocal(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    const y = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const da = String(d.getDate()).padStart(2, '0');
+    const h = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${y}-${mo}-${da}T${h}:${mi}`;
+}
+
+function getCountdown(endTime) {
+    if (!endTime) return null;
+    const now = new Date();
+    const end = new Date(endTime);
+    const diff = end - now;
+    if (diff <= 0) {
+        const overMs = Math.abs(diff);
+        const overH = Math.floor(overMs / 3600000);
+        const overM = Math.floor((overMs % 3600000) / 60000);
+        return { isOver: true, text: `超时 ${overH}时${overM}分` };
+    }
+    const h = Math.floor(diff / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    return { isOver: false, text: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` };
+}
+
+// ===== 核心业务逻辑 =====
+
+// 开始计时
+// 开始计时（入口）：双人位桌台询问是否与配对桌同步计时
+function startTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (table.startTime) {
+        showToast('该桌已开始计时');
+        return;
+    }
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    if (partner && pTable && !pTable.startTime) {
+        showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步计时？`, () => {
+            doStartTable(idx);
+            doStartTable(partner);
+            renderAll();
+            showTableDetail(idx);
+            showToast(`桌号 ${idx}、${partner} 已同步开始计时`);
+        }, () => {
+            doStartTable(idx);
+            renderAll();
+            showTableDetail(idx);
+            showToast(`桌号 ${idx} 已开始计时`);
+        });
+    } else {
+        doStartTable(idx);
+        renderAll();
+        showTableDetail(idx);
+    }
+}
+
+// 执行开始计时（核心，不做任何询问）
+function doStartTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (table.startTime) return;
+    const start = new Date();
+    start.setTime(start.getTime() + START_DELAY_MINUTES * 60000);
+    table.startTime = start.toISOString();
+    table.actualStart = new Date().toISOString(); // 点击时刻：读秒立即从此刻开始
+    table.duration = '';
+    table.extraTime = '';
+    table.endTime = '';
+    table.voucher = '否';
+    updateTableStatus(idx);
+    saveData();
+}
+
+// 结束计时（入口）：双人位桌台询问是否与配对桌同步结束
+// 校验不通过时仅弹 toast 提示，不关闭桌台详情页
+function endTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.startTime) {
+        showToast('该桌尚未开始计时');
+        return;
+    }
+    if (table.voucher !== '是') {
+        showToast('只有核券为"是"才能结束计时');
+        return;
+    }
+    // 结束流程确认继续后：宽屏刷新详情面板，窄屏关闭详情弹窗
+    const isWide = window.innerWidth >= 900;
+    const finishView = () => {
+        if (isWide) showTableDetail(idx); else closeModal('modal-status');
+    };
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    if (partner && pTable && pTable.startTime) {
+        let msg = `桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步结束计时？`;
+        if (pTable.voucher !== '是') msg += '\n（注意：桌号 ' + partner + ' 未核券，将一并清空）';
+        showConfirm(msg, () => {
+            doEndTable(idx);
+            doEndTable(partner);
+            renderAll();
+            finishView();
+            showToast(`桌号 ${idx}、${partner} 已同步结束计时`);
+        }, () => {
+            doEndTable(idx);
+            renderAll();
+            finishView();
+            showToast('已结束计时');
+        });
+    } else {
+        showConfirm('确定结束该桌计时并清空数据？', () => {
+            doEndTable(idx);
+            renderAll();
+            finishView();
+            showToast('已结束计时');
+        });
+    }
+}
+
+// 执行结束计时（核心，不做任何询问）
+function doEndTable(idx) {
+    recordHistory(idx);
+    const table = appData.tables[idx - 1];
+    table.startTime = null;
+    table.actualStart = null;
+    table.duration = '';
+    table.extraTime = '';
+    table.endTime = '';
+    table.paused = false;
+    table.pauseStartTime = null;
+    table.totalPausedMs = 0;
+    table.voucher = '';
+    table.status = '空闲';
+    saveData();
+}
+
+// 更新单桌状态
+function updateTableStatus(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.startTime) {
+        table.status = '空闲';
+        table.endTime = null;
+        return;
+    }
+    const endTime = calculateEndTime(table.startTime, table.duration, table.extraTime);
+    table.endTime = endTime;
+    const voucher = table.voucher;
+    if (voucher === '否') {
+        table.status = '未核券';
+    } else if (voucher === '是') {
+        if (!endTime) {
+            table.status = '占用';
+        } else if (new Date(endTime) > new Date()) {
+            table.status = '占用';
+        } else {
+            table.status = '超时';
+        }
+    } else {
+        table.status = '占用';
+    }
+}
+
+function updateAllTables() {
+    for (let i = 1; i <= TABLE_COUNT; i++) {
+        updateTableStatus(i);
+    }
+}
+
+// ===== 预约逻辑 =====
+
+// 获取该桌所有有效预约（已预约状态）
+function getActiveReservations(idx) {
+    return appData.reservations[idx - 1].list.filter(r => r.status === '已预约');
+}
+
+// 获取下一个即将到店的预约（按到店时间排序，取最早）
+function getNextReservation(idx) {
+    const active = getActiveReservations(idx);
+    if (active.length === 0) return null;
+    active.sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+    return active[0];
+}
+
+// 验证新预约：不能与已有预约时间冲突（支持在已有预约之前或之后插入）
+function validateNewReservation(idx, newArrivalTime, duration) {
+    const active = getActiveReservations(idx);
+    if (active.length === 0) return { valid: true };
+
+    const newStart = new Date(newArrivalTime);
+    const newEnd = duration ? new Date(calculateResEndTime(newArrivalTime, duration)) : null;
+
+    for (const r of active) {
+        const existStart = new Date(r.arrivalTime);
+        const existEnd = r.endTime ? new Date(r.endTime) : null;
+
+        // 不冲突的条件（满足任一即可）：
+        // 1. 新预约在已有预约之前结束：newEnd ≤ existStart
+        // 2. 新预约在已有预约之后开始：newStart ≥ existEnd
+        let noConflict = false;
+        if (newEnd && newEnd <= existStart) {
+            noConflict = true;
+        }
+        if (existEnd && newStart >= existEnd) {
+            noConflict = true;
+        }
+
+        if (!noConflict) {
+            let timeStr = formatDateTime(r.arrivalTime);
+            if (r.endTime) timeStr += ' → ' + formatDateTime(r.endTime);
+            else timeStr += '（无结束时间）';
+
+            let reason;
+            if (!newEnd && !existEnd) {
+                reason = `与已有预约冲突（${timeStr}），两段预约均无结束时间`;
+            } else if (!newEnd) {
+                reason = `新预约未设消费时长，无法确定结束时间，与已有预约（${timeStr}）可能冲突`;
+            } else if (!existEnd) {
+                reason = `已有预约（${timeStr}）无结束时间，新预约无法安排在其之后`;
+            } else {
+                reason = `与已有预约时间冲突（${timeStr}）`;
+            }
+            return { valid: false, reason };
+        }
+    }
+    return { valid: true };
+}
+
+function reserveTable(idx) {
+    const existing = getActiveReservations(idx).sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+
+    // 默认日期 = 明天 10:00
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(10, 0, 0, 0);
+    const defaultVal = toDatetimeLocal(tomorrow.toISOString());
+
+    const body = document.getElementById('reserve-modal-body');
+    document.getElementById('reserve-modal-title').textContent = `预约桌号 ${idx}`;
+
+    // 显示已有预约（供参考）
+    let existingHtml = '';
+    if (existing.length > 0) {
+        existingHtml = '<div class="existing-reservations">';
+        existingHtml += '<div class="form-label" style="margin-bottom:8px;">已有预约</div>';
+        existing.forEach(r => {
+            existingHtml += `
+                <div class="existing-res-item">
+                    <span class="res-wechat">${r.wechatId}</span>
+                    <span class="time-display">${formatDateTime(r.arrivalTime)}</span>
+                    ${r.endTime ? `<span class="time-display">→ ${formatDateTime(r.endTime)}</span>` : ''}
+                    ${r.duration ? `<span class="res-duration">${r.duration}</span>` : ''}
+                </div>`;
+        });
+        existingHtml += '</div>';
+    }
+
+    body.innerHTML = `
+        ${existingHtml}
+        <div class="form-group">
+            <label class="form-label">微信ID</label>
+            <input type="text" class="form-input" id="input-wechat" placeholder="请输入微信ID" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label class="form-label">预计到店时间</label>
+            <input type="datetime-local" class="form-input" id="input-arrive-time" value="${defaultVal}" onchange="refreshResDurationOptions()" oninput="refreshResDurationOptions()">
+            <div style="font-size:12px;color:#999;margin-top:6px;">默认为明天10:00，日期和时间均可手动修改</div>
+        </div>
+        <div class="form-group">
+            <label class="form-label">消费时长（可选）</label>
+            <select class="form-select" id="input-res-duration">
+                <option value="">不选</option>
+                ${getAvailableDurationOptions('', defaultVal).map(o => `<option value="${o}">${o}</option>`).join('')}
+            </select>
+            <div style="font-size:12px;color:#999;margin-top:6px;">选择后将自动计算预约结束时间</div>
+        </div>
+        <button class="btn btn-reserve" style="width:100%;padding:14px;margin-top:8px;" onclick="submitReserve(${idx})">
+            确认预约
+        </button>
+    `;
+    openModal('modal-reserve');
+}
+
+function submitReserve(idx) {
+    const wechat = document.getElementById('input-wechat').value.trim();
+    const timeStr = document.getElementById('input-arrive-time').value.trim();
+    const duration = document.getElementById('input-res-duration').value;
+
+    if (!wechat) { showToast('请输入微信ID'); return; }
+    if (!timeStr) { showToast('请选择预计到店时间'); return; }
+
+    const dt = new Date(timeStr);
+    if (isNaN(dt.getTime())) { showToast('时间格式错误'); return; }
+
+    // 校验：工作日下午场仅适用于 13:55-18:00 到店
+    if (duration === '工作日下午场') {
+        const minutes = dt.getHours() * 60 + dt.getMinutes();
+        if (minutes < AFTERNOON_SESSION_START || minutes > AFTERNOON_SESSION_END) {
+            showToast('工作日下午场仅适用于 13:55-18:00 到店的预约', 4000);
+            return;
+        }
+    }
+
+    // 验证：新预约不能与已有预约时间冲突
+    const validation = validateNewReservation(idx, dt, duration);
+    if (!validation.valid) {
+        showToast(validation.reason, 4000);
+        return;
+    }
+
+    const endTime = duration ? calculateResEndTime(dt.toISOString(), duration) : null;
+
+    // 预约确认（入口）：双人位桌台询问是否与配对桌同步预约
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+
+    const createRes = (tableIdx) => {
+        appData.reservations[tableIdx - 1].list.push({
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + tableIdx,
+            wechatId: wechat,
+            arrivalTime: dt.toISOString(),
+            duration: duration,
+            endTime: endTime,
+            status: '已预约'
+        });
+    };
+    const finishReserve = () => {
+        saveData();
+        closeModal('modal-reserve');
+        renderAll();
+        showTableDetail(idx);
+    };
+
+    if (partner && pTable) {
+        const pValidation = validateNewReservation(partner, dt, duration);
+        if (pValidation.valid) {
+            showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步预约？`, () => {
+                createRes(idx);
+                createRes(partner);
+                finishReserve();
+                showToast(`桌号 ${idx}、${partner} 已同步预约`);
+            }, () => {
+                createRes(idx);
+                finishReserve();
+                showToast('预约成功！');
+            });
+        } else {
+            showConfirm(`桌号 ${idx} 为双人位。桌号 ${partner} 在该时段存在预约冲突（${pValidation.reason}），是否仅预约桌号 ${idx}？`, () => {
+                createRes(idx);
+                finishReserve();
+                showToast('预约成功！');
+            });
+        }
+    } else {
+        createRes(idx);
+        finishReserve();
+        showToast('预约成功！');
+    }
+}
+
+function arriveTable(idx, resId) {
+    const resList = appData.reservations[idx - 1].list;
+    const resItem = resList.find(r => r.id === resId);
+
+    if (!resItem || resItem.status !== '已预约') {
+        showToast('该预约不存在或已处理');
+        return;
+    }
+
+    const table = appData.tables[idx - 1];
+    if (table.startTime) {
+        showToast('该桌当前已被占用，不能到店');
+        return;
+    }
+
+    showConfirm(`确认桌号 ${idx} 已到店？\n将自动开始计时。`, () => {
+        startTable(idx);
+        const i = resList.indexOf(resItem);
+        if (i >= 0) resList.splice(i, 1);
+        saveData();
+        renderAll();
+        if (document.getElementById('modal-status').classList.contains('show')) {
+            closeModal('modal-status');
+        }
+        showToast('已到店，开始计时！');
+    });
+}
+
+// 查找指定桌上的同步预约（同微信ID + 同到店时间 + 已预约状态）
+function findPairedReservation(tableIdx, wechatId, arrivalTime) {
+    const list = appData.reservations[tableIdx - 1].list;
+    return list.find(r => r.status === '已预约' &&
+        r.wechatId === wechatId &&
+        r.arrivalTime === arrivalTime) || null;
+}
+
+// 检查某桌除 excludeResId 外的预约与新预约时间是否冲突
+function checkReservationConflict(tableIdx, excludeResId, dt, duration) {
+    const others = getActiveReservations(tableIdx).filter(r => r.id !== excludeResId);
+    const newStart = new Date(dt);
+    const newEnd = duration ? new Date(calculateResEndTime(dt.toISOString(), duration)) : null;
+    for (const r of others) {
+        const existStart = new Date(r.arrivalTime);
+        const existEnd = r.endTime ? new Date(r.endTime) : null;
+        let noConflict = false;
+        if (newEnd && newEnd <= existStart) noConflict = true;
+        if (existEnd && newStart >= existEnd) noConflict = true;
+        if (!noConflict) {
+            let t = formatDateTime(r.arrivalTime);
+            if (r.endTime) t += ' → ' + formatDateTime(r.endTime);
+            else t += '（无结束时间）';
+            return { valid: false, reason: t };
+        }
+    }
+    return { valid: true };
+}
+
+function cancelReservation(idx, resId) {
+    const resList = appData.reservations[idx - 1].list;
+    const resItem = resList.find(r => r.id === resId);
+
+    if (!resItem || resItem.status !== '已预约') {
+        showToast('该预约不存在或已处理');
+        return;
+    }
+
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pRes = partner ? findPairedReservation(partner, resItem.wechatId, resItem.arrivalTime) : null;
+
+    const doCancel = (tableIdx, res) => {
+        const list = appData.reservations[tableIdx - 1].list;
+        const i = list.indexOf(res);
+        if (i >= 0) list.splice(i, 1);
+    };
+    const afterCancel = (msg) => {
+        saveData();
+        renderAll();
+        if (document.getElementById('modal-status').classList.contains('show')) {
+            showTableDetail(idx);
+        }
+        showToast(msg);
+    };
+
+    if (partner && pRes) {
+        showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步取消该预约？`, () => {
+            doCancel(idx, resItem);
+            doCancel(partner, pRes);
+            afterCancel(`桌号 ${idx}、${partner} 已同步取消预约`);
+        }, () => {
+            doCancel(idx, resItem);
+            afterCancel('已取消预约');
+        });
+    } else {
+        showConfirm('确定取消该预约？', () => {
+            doCancel(idx, resItem);
+            afterCancel('已取消预约');
+        });
+    }
+}
+
+// 编辑预约
+function editReservation(idx, resId) {
+    const resList = appData.reservations[idx - 1].list;
+    const resItem = resList.find(r => r.id === resId);
+    if (!resItem) { showToast('预约不存在'); return; }
+
+    const existing = getActiveReservations(idx).filter(r => r.id !== resId).sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+
+    const body = document.getElementById('reserve-modal-body');
+    document.getElementById('reserve-modal-title').textContent = `编辑预约 - 桌号 ${idx}`;
+
+    let existingHtml = '';
+    if (existing.length > 0) {
+        existingHtml = '<div class="existing-reservations">';
+        existingHtml += '<div class="form-label" style="margin-bottom:8px;">其他预约</div>';
+        existing.forEach(r => {
+            existingHtml += `
+                <div class="existing-res-item">
+                    <span class="res-wechat">${r.wechatId}</span>
+                    <span class="time-display">${formatDateTime(r.arrivalTime)}</span>
+                    ${r.endTime ? `<span class="time-display">→ ${formatDateTime(r.endTime)}</span>` : ''}
+                    ${r.duration ? `<span class="res-duration">${r.duration}</span>` : ''}
+                </div>`;
+        });
+        existingHtml += '</div>';
+    }
+
+    body.innerHTML = `
+        ${existingHtml}
+        <div class="form-group">
+            <label class="form-label">微信ID</label>
+            <input type="text" class="form-input" id="input-wechat" value="${resItem.wechatId}" placeholder="请输入微信ID" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label class="form-label">预计到店时间</label>
+            <input type="datetime-local" class="form-input" id="input-arrive-time" value="${toDatetimeLocal(resItem.arrivalTime)}" onchange="refreshResDurationOptions()" oninput="refreshResDurationOptions()">
+        </div>
+        <div class="form-group">
+            <label class="form-label">消费时长（可选）</label>
+            <select class="form-select" id="input-res-duration">
+                <option value="">不选</option>
+                ${getAvailableDurationOptions(resItem.duration, toDatetimeLocal(resItem.arrivalTime)).map(o => `<option value="${o}" ${resItem.duration === o ? 'selected' : ''}>${o}</option>`).join('')}
+            </select>
+        </div>
+        <button class="btn btn-reserve" style="width:100%;padding:14px;margin-top:8px;" onclick="submitReserveEdit(${idx}, '${resId}')">
+            保存修改
+        </button>
+    `;
+    openModal('modal-reserve');
+}
+
+function submitReserveEdit(idx, resId) {
+    const wechat = document.getElementById('input-wechat').value.trim();
+    const timeStr = document.getElementById('input-arrive-time').value.trim();
+    const duration = document.getElementById('input-res-duration').value;
+
+    if (!wechat) { showToast('请输入微信ID'); return; }
+    if (!timeStr) { showToast('请选择预计到店时间'); return; }
+
+    const dt = new Date(timeStr);
+    if (isNaN(dt.getTime())) { showToast('时间格式错误'); return; }
+
+    // 校验：工作日下午场仅适用于 13:55-18:00 到店
+    if (duration === '工作日下午场') {
+        const minutes = dt.getHours() * 60 + dt.getMinutes();
+        if (minutes < AFTERNOON_SESSION_START || minutes > AFTERNOON_SESSION_END) {
+            showToast('工作日下午场仅适用于 13:55-18:00 到店的预约', 4000);
+            return;
+        }
+    }
+
+    const resList = appData.reservations[idx - 1].list;
+    const resItem = resList.find(r => r.id === resId);
+    if (!resItem) { showToast('预约不存在'); return; }
+
+    // 验证：排除正在编辑的预约
+    const conflict = checkReservationConflict(idx, resId, dt, duration);
+    if (!conflict.valid) {
+        showToast(`与其他预约时间冲突（${conflict.reason}）`, 4000);
+        return;
+    }
+
+    const endTime = duration ? calculateResEndTime(dt.toISOString(), duration) : null;
+
+    // 记录原身份（用于匹配配对桌上的同步预约）
+    const origWechat = resItem.wechatId;
+    const origArrival = resItem.arrivalTime;
+
+    const applyEdit = () => {
+        resItem.wechatId = wechat;
+        resItem.arrivalTime = dt.toISOString();
+        resItem.duration = duration;
+        resItem.endTime = endTime;
+    };
+    const afterEdit = (msg) => {
+        saveData();
+        closeModal('modal-reserve');
+        renderAll();
+        if (document.getElementById('modal-status').classList.contains('show')) {
+            showTableDetail(idx);
+        }
+        showToast(msg);
+    };
+
+    // 双人位同步修改：查找配对桌上的同源预约
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pRes = partner ? findPairedReservation(partner, origWechat, origArrival) : null;
+
+    if (partner && pRes) {
+        const pConflict = checkReservationConflict(partner, pRes.id, dt, duration);
+        if (pConflict.valid) {
+            showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步修改预约？`, () => {
+                applyEdit();
+                pRes.wechatId = wechat;
+                pRes.arrivalTime = dt.toISOString();
+                pRes.duration = duration;
+                pRes.endTime = endTime;
+                afterEdit(`桌号 ${idx}、${partner} 已同步修改预约`);
+            }, () => {
+                applyEdit();
+                afterEdit('预约修改成功！');
+            });
+        } else {
+            showConfirm(`桌号 ${idx} 为双人位。桌号 ${partner} 修改后将与其他预约冲突（${pConflict.reason}），是否仅修改桌号 ${idx}？`, () => {
+                applyEdit();
+                afterEdit('预约修改成功！');
+            });
+        }
+    } else {
+        applyEdit();
+        afterEdit('预约修改成功！');
+    }
+}
+
+// 暂停计时（入口）：双人位桌台询问是否与配对桌同步暂停
+function pauseTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.startTime || table.paused) return;
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    if (partner && pTable && pTable.startTime && !pTable.paused) {
+        showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步暂停计时？`, () => {
+            doPauseTable(idx);
+            doPauseTable(partner);
+            renderAll();
+            showTableDetail(idx);
+            showToast(`桌号 ${idx}、${partner} 已同步暂停计时`);
+        }, () => {
+            doPauseTable(idx);
+            renderAll();
+            showTableDetail(idx);
+            showToast('已暂停计时');
+        });
+    } else {
+        doPauseTable(idx);
+        renderAll();
+        showTableDetail(idx);
+    }
+}
+
+// 执行暂停（核心，不做任何询问）
+function doPauseTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.startTime || table.paused) return;
+    table.paused = true;
+    table.pauseStartTime = new Date().toISOString();
+    saveData();
+}
+
+// 恢复计时（入口）：双人位桌台询问是否与配对桌同步恢复
+function resumeTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.paused) return;
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    if (partner && pTable && pTable.paused) {
+        showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步恢复计时？`, () => {
+            doResumeTable(idx);
+            doResumeTable(partner);
+            renderAll();
+            showTableDetail(idx);
+            showToast(`桌号 ${idx}、${partner} 已同步恢复计时`);
+        }, () => {
+            doResumeTable(idx);
+            renderAll();
+            showTableDetail(idx);
+            showToast('已恢复计时');
+        });
+    } else {
+        doResumeTable(idx);
+        renderAll();
+        showTableDetail(idx);
+    }
+}
+
+// 执行恢复（核心，不做任何询问）
+function doResumeTable(idx) {
+    const table = appData.tables[idx - 1];
+    if (!table.paused) return;
+    const pauseStart = new Date(table.pauseStartTime);
+    const now = new Date();
+    table.totalPausedMs = (table.totalPausedMs || 0) + (now - pauseStart);
+    table.paused = false;
+    table.pauseStartTime = null;
+    saveData();
+}
+
+// 计算已消费时长（扣除暂停时间；优先用点击开始计时的时刻，读秒立即生效）
+function getElapsedDuration(table) {
+    if (!table.startTime) return 0;
+    const now = new Date();
+    const start = new Date(table.actualStart || table.startTime);
+    let elapsed = now - start;
+    if (table.totalPausedMs) elapsed -= table.totalPausedMs;
+    if (table.paused && table.pauseStartTime) elapsed -= (now - new Date(table.pauseStartTime));
+    return Math.max(0, elapsed);
+}
+
+function formatElapsed(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+// ===== 转桌逻辑 =====
+
+// 检查两个时间区间是否重叠
+function rangesOverlap(start1, end1, start2, end2) {
+    if (!end1 && !end2) return true; // 都是开放区间，冲突
+    if (!end1) return start1 < end2;  // 区间1开放，看起点是否在区间2内
+    if (!end2) return start2 < end1;  // 区间2开放，看起点是否在区间1内
+    return start1 < end2 && start2 < end1; // 标准重叠判断
+}
+
+// 验证转桌是否可行
+function validateTransfer(fromIdx, toIdx, transferType) {
+    const fromTable = appData.tables[fromIdx - 1];
+    const toTable = appData.tables[toIdx - 1];
+    const fromRes = appData.reservations[fromIdx - 1];
+    const toRes = appData.reservations[toIdx - 1];
+    const type = transferType || 'all';
+
+    // 收集本次要转移的源桌时间区间
+    const sourceRanges = [];
+    if (type === 'timing' || type === 'all') {
+        if (fromTable.startTime) {
+            const end = fromTable.endTime || calculateEndTime(fromTable.startTime, fromTable.duration, fromTable.extraTime);
+            sourceRanges.push({
+                start: new Date(fromTable.startTime),
+                end: end ? new Date(end) : null,
+                label: '计时'
+            });
+        }
+    }
+    if (type === 'reservation' || type === 'all') {
+        fromRes.list.filter(r => r.status === '已预约').forEach(r => {
+            sourceRanges.push({
+                start: new Date(r.arrivalTime),
+                end: r.endTime ? new Date(r.endTime) : null,
+                label: '预约'
+            });
+        });
+    }
+
+    // 规则1：转计时或全部时，目标桌不能正在计时
+    if ((type === 'timing' || type === 'all') && toTable.startTime) {
+        return { valid: false, reason: '目标桌台正在计时中' };
+    }
+
+    // 规则2：转预约时，目标桌的计时不能与源桌预约冲突（除非预约在计时结束后）
+    if (type === 'reservation' && toTable.startTime) {
+        const tEnd = toTable.endTime || calculateEndTime(toTable.startTime, toTable.duration, toTable.extraTime);
+        const tEndDt = tEnd ? new Date(tEnd) : null;
+        for (const sRange of sourceRanges) {
+            if (rangesOverlap(sRange.start, sRange.end, new Date(toTable.startTime), tEndDt)) {
+                // 但若源预约开始时间 >= 目标桌计时结束时间，则不冲突
+                if (tEndDt && sRange.start >= tEndDt) continue;
+                return { valid: false, reason: '目标桌台正在计时，且与预约时间冲突' };
+            }
+        }
+    }
+
+    // 计算源桌的最终结束时间（仅当所有源区间都有结束时间时才可安全跳过）
+    // 若有任何源区间无结束时间（如预约未设消费时长），则不能跳过任何目标预约的冲突检查
+    const hasOpenRange = sourceRanges.some(r => !r.end);
+    let sourceEndTime = null;
+    if (!hasOpenRange) {
+        for (const range of sourceRanges) {
+            if (range.end && (!sourceEndTime || range.end > sourceEndTime)) {
+                sourceEndTime = range.end;
+            }
+        }
+    }
+
+    // 规则3：目标桌的预约与源桌时间区间冲突检查
+    const targetReservations = toRes.list.filter(r => r.status === '已预约');
+    for (const tRes of targetReservations) {
+        const tStart = new Date(tRes.arrivalTime);
+        const tEnd = tRes.endTime ? new Date(tRes.endTime) : null;
+
+        if (sourceEndTime && tStart >= sourceEndTime) continue;
+
+        for (const sRange of sourceRanges) {
+            if (rangesOverlap(sRange.start, sRange.end, tStart, tEnd)) {
+                return {
+                    valid: false,
+                    reason: `目标桌台有预约（${formatDateTime(tRes.arrivalTime)}）与转桌时间冲突`
+                };
+            }
+        }
+    }
+
+    return { valid: true };
+}
+
+// 获取目标桌状态简短描述
+function getTargetStatusShort(idx) {
+    const table = appData.tables[idx - 1];
+    const res = appData.reservations[idx - 1];
+    if (table.startTime) return '占用';
+    if (res.list.some(r => r.status === '已预约')) return '预约';
+    return '空闲';
+}
+
+// 当前转桌类型状态
+let currentTransferFrom = 0;
+let currentTransferType = 'all';
+
+// 显示转桌弹窗
+function showTransferModal(fromIdx) {
+    const fromTable = appData.tables[fromIdx - 1];
+    const fromRes = appData.reservations[fromIdx - 1];
+    const hasTiming = !!fromTable.startTime;
+    const hasReservations = fromRes.list.some(r => r.status === '已预约');
+
+    if (!hasTiming && !hasReservations) {
+        showToast('该桌无计时或预约，无需转桌');
+        return;
+    }
+
+    currentTransferFrom = fromIdx;
+    // 默认类型：两者都有时默认"全部"，否则取唯一项
+    if (hasTiming && hasReservations) {
+        currentTransferType = 'all';
+    } else if (hasTiming) {
+        currentTransferType = 'timing';
+    } else {
+        currentTransferType = 'reservation';
+    }
+
+    renderTransferModal(fromIdx);
+    openModal('modal-transfer');
+}
+
+function renderTransferModal(fromIdx) {
+    const fromTable = appData.tables[fromIdx - 1];
+    const fromRes = appData.reservations[fromIdx - 1];
+    const hasTiming = !!fromTable.startTime;
+    const hasReservations = fromRes.list.some(r => r.status === '已预约');
+
+    document.getElementById('transfer-modal-title').textContent = `转桌 - 从桌号 ${fromIdx}`;
+
+    let infoHtml = '<div class="transfer-info">';
+    if (hasTiming) {
+        infoHtml += `<div><span class="transfer-info-label">计时状态：</span>${fromTable.status}</div>`;
+        infoHtml += `<div><span class="transfer-info-label">开始时间：</span>${formatDateTime(fromTable.startTime)}</div>`;
+        if (fromTable.endTime) {
+            infoHtml += `<div><span class="transfer-info-label">预计结束：</span>${formatDateTime(fromTable.endTime)}</div>`;
+        }
+    }
+    if (hasReservations) {
+        const count = fromRes.list.filter(r => r.status === '已预约').length;
+        infoHtml += `<div><span class="transfer-info-label">预约数量：</span>${count}</div>`;
+    }
+    infoHtml += '</div>';
+
+    // 转桌类型选择器（仅当计时和预约同时存在时显示）
+    let tabsHtml = '';
+    if (hasTiming && hasReservations) {
+        tabsHtml = `
+            <div class="transfer-type-tabs">
+                <button class="transfer-type-tab ${currentTransferType === 'timing' ? 'active' : ''}" onclick="switchTransferType('timing')">转计时</button>
+                <button class="transfer-type-tab ${currentTransferType === 'reservation' ? 'active' : ''}" onclick="switchTransferType('reservation')">转预约</button>
+                <button class="transfer-type-tab ${currentTransferType === 'all' ? 'active' : ''}" onclick="switchTransferType('all')">全部转</button>
+            </div>
+        `;
+    } else if (hasTiming) {
+        tabsHtml = `<div class="transfer-type-tabs"><button class="transfer-type-tab active">转计时</button></div>`;
+    } else {
+        tabsHtml = `<div class="transfer-type-tabs"><button class="transfer-type-tab active">转预约</button></div>`;
+    }
+
+    let gridHtml = '<div class="form-label" style="margin-top:16px;">选择目标桌台</div>';
+    gridHtml += '<div class="transfer-grid">';
+
+    for (let i = 1; i <= TABLE_COUNT; i++) {
+        if (i === fromIdx) {
+            gridHtml += `<div class="transfer-item transfer-source">桌号 ${i}<span class="transfer-tag">源</span></div>`;
+            continue;
+        }
+        const validation = validateTransfer(fromIdx, i, currentTransferType);
+        if (validation.valid) {
+            gridHtml += `<div class="transfer-item transfer-available" onclick="confirmTransfer(${fromIdx}, ${i}, '${currentTransferType}')">桌号 ${i}<span class="transfer-tag">${getTargetStatusShort(i)}</span></div>`;
+        } else {
+            gridHtml += `<div class="transfer-item transfer-disabled" title="${validation.reason}">桌号 ${i}<span class="transfer-tag">${getTargetStatusShort(i)}</span></div>`;
+        }
+    }
+    gridHtml += '</div>';
+
+    document.getElementById('transfer-modal-body').innerHTML = infoHtml + tabsHtml + gridHtml;
+}
+
+function switchTransferType(type) {
+    currentTransferType = type;
+    renderTransferModal(currentTransferFrom);
+}
+
+function confirmTransfer(fromIdx, toIdx, transferType) {
+    const typeLabel = transferType === 'timing' ? '计时状态' : transferType === 'reservation' ? '预约' : '全部状态';
+    showConfirm(`确认将桌号 ${fromIdx} 的${typeLabel}转至桌号 ${toIdx}？\n转桌后桌号 ${fromIdx} 的${typeLabel}将清空。`, () => {
+        executeTransfer(fromIdx, toIdx, transferType);
+        closeModal('modal-transfer');
+    });
+}
+
+function executeTransfer(fromIdx, toIdx, transferType) {
+    const fromTable = appData.tables[fromIdx - 1];
+    const toTable = appData.tables[toIdx - 1];
+    const fromRes = appData.reservations[fromIdx - 1];
+    const toRes = appData.reservations[toIdx - 1];
+    const type = transferType || 'all';
+
+    if (type === 'timing' || type === 'all') {
+        // 转移计时数据
+        toTable.startTime = fromTable.startTime;
+        toTable.actualStart = fromTable.actualStart;
+        toTable.duration = fromTable.duration;
+        toTable.extraTime = fromTable.extraTime;
+        toTable.endTime = fromTable.endTime;
+        toTable.voucher = fromTable.voucher;
+        // 清空源桌计时
+        fromTable.startTime = null;
+        fromTable.actualStart = null;
+        fromTable.duration = '';
+        fromTable.extraTime = '';
+        fromTable.endTime = null;
+        fromTable.voucher = '';
+        resetNotification(fromIdx);
+        resetNotification(toIdx);
+    }
+
+    if (type === 'reservation' || type === 'all') {
+        // 转移预约数据（合并到目标桌）
+        toRes.list = [...toRes.list, ...fromRes.list];
+        // 清空源桌预约
+        fromRes.list = [];
+    }
+
+    if (!fromTable.startTime) {
+        fromTable.status = '空闲';
+    }
+    updateTableStatus(fromIdx);
+    updateTableStatus(toIdx);
+    saveData();
+    renderAll();
+
+    const typeLabel = type === 'timing' ? '计时' : type === 'reservation' ? '预约' : '全部';
+    showToast(`已将桌号 ${fromIdx} 的${typeLabel}转至桌号 ${toIdx}`);
+}
+
+// ===== 桌态详情 =====
+function showTableDetail(idx) {
+    const table = appData.tables[idx - 1];
+    updateTableStatus(idx);
+    const isWide = window.innerWidth >= 900;
+
+    if (!isWide) {
+        document.getElementById('modal-title').textContent = `桌号 ${idx}`;
+    }
+
+    const countdown = table.endTime ? getCountdown(table.endTime) : null;
+    const activeRes = getActiveReservations(idx).sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+    const hasTiming = !!table.startTime;
+    const hasReservations = activeRes.length > 0;
+
+    // 生成详情 HTML，宽屏时用 -side 后缀避免与 modal 内 ID 冲突
+    const sid = isWide ? '-side' : '';
+
+    const detailHtml = `
+        <div class="form-info">
+            <div class="form-info-row">
+                <span class="form-info-label">状态</span>
+                <span class="form-info-value">${table.status}</span>
+            </div>
+            <div class="form-info-row">
+                <span class="form-info-label">开始时间</span>
+                ${table.startTime ? `
+                    <span class="form-info-value time-display" id="start-time-display${sid}">
+                        ${formatDateTime(table.startTime)}
+                        <button class="btn-edit-time" onclick="editStartTime(${idx}, ${isWide})">编辑</button>
+                    </span>
+                ` : '<span class="form-info-value time-display">--</span>'}
+            </div>
+            ${table.startTime ? `
+            <div class="start-time-edit-group" id="start-time-edit${sid}" style="display:none;">
+                <input type="datetime-local" class="form-input" id="input-start-time${sid}" value="${toDatetimeLocal(table.startTime)}">
+                <div class="start-time-edit-actions">
+                    <button class="btn btn-save-time" onclick="saveStartTime(${idx}, ${isWide})">保存</button>
+                    <button class="btn btn-secondary btn-sm" onclick="showTableDetail(${idx})">取消</button>
+                </div>
+            </div>
+            ` : ''}
+            <div class="form-info-row">
+                <span class="form-info-label">预计结束</span>
+                <span class="form-info-value time-display">${table.endTime ? formatDateTime(table.endTime) : (table.startTime ? '未设置（计时中）' : '--')}</span>
+            </div>
+            ${countdown ? `
+            <div class="form-info-row">
+                <span class="form-info-label">${countdown.isOver ? '已超时' : '剩余时间'}</span>
+                <span class="form-info-value countdown ${countdown.isOver ? 'warning' : ''}">${countdown.text}</span>
+            </div>` : ''}
+            ${table.startTime && !table.endTime ? `
+            <div class="form-info-row" data-elapsed-row="${idx}">
+                <span class="form-info-label">${table.paused ? '⏸ 已暂停' : '已消费时长'}</span>
+                <span class="form-info-value countdown ${table.paused ? 'warning' : ''}" data-elapsed-val="${idx}">${formatElapsed(getElapsedDuration(table))}</span>
+            </div>` : ''}
+        </div>
+
+        ${table.startTime ? `
+        <div class="form-group">
+            <label class="form-label">消费时长</label>
+            <select class="form-select" onchange="selectDurationField(${idx}, this.value)">
+                <option value="">请选择</option>
+                ${DURATION_OPTIONS.map(o => `<option value="${o}" ${table.duration === o ? 'selected' : ''}>${o}</option>`).join('')}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">补时时长</label>
+            <select class="form-select" onchange="syncPairField(${idx}, 'extraTime', this.value)">
+                <option value="">请选择</option>
+                ${DURATION_OPTIONS.map(o => `<option value="${o}" ${table.extraTime === o ? 'selected' : ''}>${o}</option>`).join('')}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">是否核券</label>
+            <select class="form-select" onchange="syncPairField(${idx}, 'voucher', this.value)">
+                <option value="">请选择</option>
+                <option value="否" ${table.voucher === '否' ? 'selected' : ''}>否</option>
+                <option value="是" ${table.voucher === '是' ? 'selected' : ''}>是</option>
+            </select>
+        </div>
+        ` : ''}
+
+        <div style="display:flex;gap:8px;margin-top:20px;flex-wrap:wrap;">
+            ${!table.startTime ?
+                `<button class="btn btn-start" onclick="startTable(${idx})">开始计时</button>` :
+                `<button class="btn btn-end" onclick="endTable(${idx})">结束计时</button>`
+            }
+            ${table.startTime && !table.endTime ?
+                (table.paused ?
+                    `<button class="btn btn-resume" onclick="resumeTable(${idx})">恢复计时</button>` :
+                    `<button class="btn btn-pause" onclick="pauseTable(${idx})">暂停计时</button>`
+                ) : ''
+            }
+            ${(hasTiming || hasReservations) ? `<button class="btn btn-transfer" onclick="${isWide ? '' : 'closeModal(\'modal-status\');'}showTransferModal(${idx})">转桌</button>` : ''}
+            ${isWide ? '' : '<button class="btn btn-secondary" onclick="closeModal(\'modal-status\')">关闭</button>'}
+        </div>
+
+        ${(() => {
+            if (activeRes.length === 0) {
+                return `
+                    <div class="section-divider" style="margin-top:20px;"></div>
+                    <div class="section-label">预约</div>
+                    <div class="info-row">
+                        <span class="info-label" style="color:#999;">该桌暂无预约</span>
+                    </div>
+                    <button class="btn btn-reserve" style="width:100%;margin-top:8px;" onclick="${isWide ? '' : 'closeModal(\'modal-status\');'}reserveTable(${idx})">添加预约</button>
+                `;
+            }
+            return `
+                <div class="section-divider" style="margin-top:20px;"></div>
+                <div class="section-label">预约 (${activeRes.length})</div>
+                ${activeRes.map(r => `
+                    <div class="res-detail-item">
+                        <div class="form-info">
+                            <div class="form-info-row">
+                                <span class="form-info-label">微信ID</span>
+                                <span class="form-info-value">${r.wechatId}</span>
+                            </div>
+                            <div class="form-info-row">
+                                <span class="form-info-label">到店时间</span>
+                                <span class="form-info-value time-display">${formatDateTime(r.arrivalTime)}</span>
+                            </div>
+                            ${r.endTime ? `
+                            <div class="form-info-row">
+                                <span class="form-info-label">预计结束</span>
+                                <span class="form-info-value time-display">${formatDateTime(r.endTime)}</span>
+                            </div>` : ''}
+                            ${r.duration ? `
+                            <div class="form-info-row">
+                                <span class="form-info-label">消费时长</span>
+                                <span class="form-info-value">${r.duration}</span>
+                            </div>` : ''}
+                        </div>
+                        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+                            <button class="btn btn-arrive" onclick="arriveTable(${idx}, '${r.id}')">已到店</button>
+                            <button class="btn btn-edit-res" onclick="${isWide ? '' : 'closeModal(\'modal-status\');'}editReservation(${idx}, '${r.id}')">编辑</button>
+                            <button class="btn btn-cancel" onclick="cancelReservation(${idx}, '${r.id}')">取消</button>
+                        </div>
+                    </div>
+                `).join('')}
+                <button class="btn btn-reserve" style="width:100%;margin-top:8px;" onclick="${isWide ? '' : 'closeModal(\'modal-status\');'}reserveTable(${idx})">追加预约</button>
+            `;
+        })()}
+    `;
+
+    if (isWide) {
+        document.getElementById('detail-panel').innerHTML = `
+            <div class="detail-card">
+                <div class="card-header">
+                    <span class="table-number">桌台 <span class="num">${idx}</span></span>
+                    <span class="status-tag tag-${getStatusClass(table.status)}">${table.status}</span>
+                </div>
+                <div class="card-body">${detailHtml}</div>
+            </div>
+        `;
+        document.getElementById('detail-panel').classList.add('has-content');
+    } else {
+        document.getElementById('modal-body').innerHTML = detailHtml;
+        openModal('modal-status');
+    }
+}
+
+function showTableDetailInPanel(idx) {
+    showTableDetail(idx);
+}
+
+// 选择消费时长：工作日下午场若当前时间不在 13:55-18:00，弹窗提醒后由用户确认；随后走双人位同步询问
+function selectDurationField(idx, value) {
+    const table = appData.tables[idx - 1];
+    if (value === '工作日下午场') {
+        const now = new Date();
+        const minutes = now.getHours() * 60 + now.getMinutes();
+        if (minutes < AFTERNOON_SESSION_START || minutes > AFTERNOON_SESSION_END) {
+            showConfirm('当前时间不在 13:55-18:00 范围内，确定仍选择"工作日下午场"？', function() {
+                syncPairField(idx, 'duration', value);
+            }, function() {
+                // 取消：恢复原选择（重新渲染弹窗即可还原显示）
+                showTableDetail(idx);
+            });
+            return;
+        }
+    }
+    syncPairField(idx, 'duration', value);
+}
+
+function updateField(idx, field, value, skipDetailRender) {
+    const table = appData.tables[idx - 1];
+    table[field] = value;
+    if (field === 'duration' || field === 'extraTime' || field === 'voucher') {
+        resetNotification(idx);
+    }
+    updateTableStatus(idx);
+    saveData();
+    renderUnifiedList();
+    updateStats();
+    if (!skipDetailRender) showTableDetail(idx);
+}
+
+// 双人位同步选择消费时长/补时时长：配对双方都在计时中时，询问是否同步到配对桌
+function syncPairField(idx, field, value) {
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const table = appData.tables[idx - 1];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    // 无配对桌、或任一方未计时：不询问，直接单桌应用
+    if (!partner || !pTable || !table.startTime || !pTable.startTime) {
+        updateField(idx, field, value);
+        return;
+    }
+    const labels = { 'duration': '消费时长', 'extraTime': '补时时长', 'voucher': '核券状态' };
+    const label = labels[field] || field;
+    showConfirm(`桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步选择${label}？`, () => {
+        updateField(idx, field, value);
+        updateField(partner, field, value, true); // 跳过详情渲染，避免面板切到配对桌
+        showTableDetail(idx);
+        showToast(`桌号 ${idx}、${partner} 已同步${label}`);
+    }, () => {
+        updateField(idx, field, value);
+    });
+}
+
+// ===== 编辑开始时间 =====
+function editStartTime(idx, isWide) {
+    const sid = isWide ? '-side' : '';
+    const display = document.getElementById('start-time-display' + sid);
+    const editGroup = document.getElementById('start-time-edit' + sid);
+    if (display) display.style.display = 'none';
+    if (editGroup) editGroup.style.display = 'block';
+}
+
+function saveStartTime(idx, isWide) {
+    const sid = isWide ? '-side' : '';
+    const input = document.getElementById('input-start-time' + sid);
+    if (!input || !input.value) { showToast('请选择开始时间'); return; }
+    const newTime = new Date(input.value);
+    if (isNaN(newTime.getTime())) { showToast('时间格式错误'); return; }
+    const table = appData.tables[idx - 1];
+    table.startTime = newTime.toISOString();
+    table.actualStart = newTime.toISOString();
+    resetNotification(idx);
+    updateTableStatus(idx);
+    saveData();
+    renderUnifiedList();
+    updateStats();
+    showTableDetail(idx);
+    showToast('开始时间已更新');
+}
+
+// ===== 渲染 =====
+function renderAll() {
+    updateAllTables();
+    renderUnifiedList();
+    updateStats();
+}
+
+// ===== 视图切换 =====
+function switchView(view) {
+    currentView = view;
+    document.querySelectorAll('.view-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === view);
+    });
+    document.getElementById('tab-main').classList.toggle('active', view === 'main');
+    document.getElementById('tab-stats').classList.toggle('active', view === 'stats');
+    document.querySelectorAll('.header-stats .stat-badge').forEach(badge => {
+        badge.style.display = view === 'main' ? '' : 'none';
+    });
+    if (view === 'main') {
+        renderUnifiedList();
+        updateStats();
+    } else if (view === 'stats') {
+        renderStats();
+    }
+}
+
+function getStatusClass(status) {
+    switch(status) {
+        case '空闲': return 'free';
+        case '占用': return 'occupied';
+        case '超时': return 'overtime';
+        case '未核券': return 'novoucher';
+        case '已预约': return 'reserved';
+        default: return 'free';
+    }
+}
+
+function renderUnifiedList() {
+    renderFloorPlan();
+}
+
+// ===== 平面图渲染 =====
+function aggregateGroupStatus(groupIds) {
+    // 合并单元 (17/18, 19/20) 状态聚合：返回 { status, hasRes, countdownText, timeRange, tableCount }
+    const tables = groupIds.map(id => appData.tables[id - 1]);
+    let status = '空闲';
+    const statusPriority = { '空闲': 0, '占用': 1, '未核券': 2, '超时': 3, '已预约': 1 };
+    tables.forEach(t => {
+        if (statusPriority[t.status] > statusPriority[status]) status = t.status;
+    });
+    const activeReservations = [];
+    tables.forEach(t => {
+        getActiveReservations(t.id).forEach(r => activeReservations.push(r));
+    });
+    return {
+        status,
+        hasRes: activeReservations.length > 0,
+        resCount: activeReservations.length,
+        tables,
+        activeReservations
+    };
+}
+
+function renderFloorPlan() {
+    const container = document.getElementById('floor-plan');
+    if (!container) return;
+    let html = '';
+
+    FLOOR_PLAN.forEach(item => {
+        if (item.kind === 'element') {
+            html += `
+                <div class="fp-cell fp-element" style="left:${item.x}%;top:${item.y}%;width:${item.w}%;height:${item.h}%;">
+                    <span class="fp-element-label">${item.label}</span>
+                </div>
+            `;
+        } else if (item.kind === 'table') {
+            const table = appData.tables[item.id - 1];
+            updateTableStatus(item.id);
+            const cls = getStatusClass(table.status);
+            const countdown = table.endTime ? getCountdown(table.endTime) : null;
+            const activeRes = getActiveReservations(item.id);
+            const hasRes = activeRes.length > 0;
+
+            let centerHtml = '';
+            // 计时信息
+            if (table.startTime && countdown) {
+                const range = `${formatTime(table.startTime)}→${formatTime(table.endTime)}`;
+                centerHtml = `
+                    <div class="fp-countdown ${countdown.isOver ? 'warning' : ''}">${countdown.text}</div>
+                    <div class="fp-time-range">${range}</div>
+                `;
+            } else if (table.startTime && !table.endTime) {
+                // 无消费时长：显示已消费时长（暂停时也保留时长数字）
+                const elapsed = getElapsedDuration(table);
+                centerHtml = `
+                    <div class="fp-elapsed ${table.paused ? 'paused' : ''}" data-idx="${item.id}">${table.paused ? '⏸ ' : ''}${formatElapsed(elapsed)}</div>
+                    <div class="fp-time-range">${formatTime(table.startTime)}→${table.paused ? '已暂停' : '进行中'}</div>
+                `;
+            }
+            // 预约信息（同时显示，不互斥，最近的在前）
+            if (hasRes) {
+                const sortedRes = activeRes.slice().sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+                sortedRes.forEach(r => {
+                    const resTime = formatTime(r.arrivalTime);
+                    const resEnd = r.endTime ? `→${formatTime(r.endTime)}` : '';
+                    const hintClass = centerHtml ? 'fp-res-hint with-timing' : 'fp-res-hint';
+                    centerHtml += `<div class="${hintClass}">📅 ${resTime}${resEnd}</div>`;
+                });
+            }
+            if (!centerHtml) {
+                centerHtml = `<div class="fp-empty-hint"></div>`;
+            }
+
+            const tagsHtml = `
+                <span class="fp-status-tag tag-${cls}">${table.status}</span>
+                ${hasRes ? `<span class="fp-status-tag tag-reserved-mini">预约${activeRes.length}</span>` : ''}
+            `;
+
+            // 短桌号标签（合并单元外部点击进入对应桌台详情）
+            html += `
+                <div class="fp-cell fp-table status-${cls}" data-id="${item.id}"
+                     style="left:${item.x}%;top:${item.y}%;width:${item.w}%;height:${item.h}%;"
+                     onclick="showTableDetail(${item.id})">
+                    <div class="fp-table-header">
+                        <span class="fp-table-num">${item.id}</span>
+                        <span class="fp-table-tags">${tagsHtml}</span>
+                    </div>
+                    <div class="fp-table-body">
+                        ${centerHtml}
+                    </div>
+                </div>
+            `;
+        } else if (item.kind === 'table-group') {
+            const agg = aggregateGroupStatus(item.groupIds);
+            const cls = getStatusClass(agg.status);
+            const anyTiming = agg.tables.some(t => t.startTime);
+            const anyRes = agg.hasRes;
+
+            let centerHtml = '';
+            let groupLines = [];
+            // 计时信息
+            if (anyTiming) {
+                const activeTimingTables = agg.tables.filter(t => t.startTime);
+                activeTimingTables.forEach(t => {
+                    const countdown = t.endTime ? getCountdown(t.endTime) : null;
+                    if (countdown) {
+                        groupLines.push(`
+                            <div class="fp-group-row">
+                                <span class="fp-group-id">${t.id}</span>
+                                <span class="fp-group-countdown ${countdown.isOver ? 'warning' : ''}">${countdown.text}</span>
+                            </div>
+                        `);
+                    }
+                });
+            }
+            // 预约信息（同时显示，最近的在前）
+            if (anyRes) {
+                const resList = agg.activeReservations.sort((a, b) => new Date(a.arrivalTime) - new Date(b.arrivalTime));
+                resList.forEach(r => {
+                    const resEnd = r.endTime ? `→${formatTime(r.endTime)}` : '';
+                    groupLines.push(`
+                        <div class="fp-group-row">
+                            <span class="fp-group-id">📅</span>
+                            <span class="fp-group-countdown">${formatTime(r.arrivalTime)}${resEnd}</span>
+                        </div>
+                    `);
+                });
+            }
+            centerHtml = groupLines.length > 0 ? `<div class="fp-group-list">${groupLines.join('')}</div>` : `<div class="fp-empty-hint"></div>`;
+
+            const tagsHtml = `
+                <span class="fp-status-tag tag-${cls}">${agg.status}</span>
+                ${anyRes ? `<span class="fp-status-tag tag-reserved-mini">预约${agg.resCount}</span>` : ''}
+            `;
+
+            // 合并单元：点击进入第一个桌的详情
+            const firstId = item.groupIds[0];
+            html += `
+                <div class="fp-cell fp-table fp-table-group status-${cls}"
+                     style="left:${item.x}%;top:${item.y}%;width:${item.w}%;height:${item.h}%;"
+                     onclick="showTableDetail(${firstId})">
+                    <div class="fp-table-header">
+                        <span class="fp-table-num">${item.label}</span>
+                        <span class="fp-table-tags">${tagsHtml}</span>
+                    </div>
+                    <div class="fp-table-body fp-group-body">
+                        ${centerHtml}
+                    </div>
+                </div>
+            `;
+        }
+    });
+
+    container.innerHTML = html;
+}
+
+function updateStats() {
+    let free = 0, occupied = 0, overtime = 0;
+    appData.tables.forEach(table => {
+        updateTableStatus(table.id);
+        if (table.status === '空闲') free++;
+        else if (table.status === '占用') occupied++;
+        else if (table.status === '超时' || table.status === '未核券') overtime++;
+    });
+    document.getElementById('stat-free').textContent = `空闲 ${free}`;
+    document.getElementById('stat-occupied').textContent = `占用 ${occupied}`;
+    document.getElementById('stat-overtime').textContent = `超时 ${overtime}`;
+}
+
+// ===== 数据统计 =====
+function formatDuration(totalSeconds) {
+    if (totalSeconds <= 0) return '0分钟';
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    if (hours > 0 && minutes > 0) return `${hours}小时${minutes}分钟`;
+    if (hours > 0) return `${hours}小时`;
+    return `${minutes}分钟`;
+}
+
+function getDefaultDateRange() {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - 6);
+    return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+}
+
+function getFilteredHistory() {
+    const fromEl = document.getElementById('stats-date-from');
+    const toEl = document.getElementById('stats-date-to');
+    const dateFrom = fromEl ? fromEl.value : '';
+    const dateTo = toEl ? toEl.value : '';
+    return historyData.filter(rec => {
+        if (dateFrom && rec.date < dateFrom) return false;
+        if (dateTo && rec.date > dateTo) return false;
+        return true;
+    });
+}
+
+function renderStats() {
+    const range = getDefaultDateRange();
+    const fromEl = document.getElementById('stats-date-from');
+    const toEl = document.getElementById('stats-date-to');
+    if (fromEl && !fromEl.value) fromEl.value = range.from;
+    if (toEl && !toEl.value) toEl.value = range.to;
+
+    const filtered = getFilteredHistory();
+
+    if (filtered.length === 0) {
+        document.getElementById('stats-summary').innerHTML = '';
+        document.getElementById('stats-by-table').innerHTML = '<div class="empty-stats">暂无计时记录</div>';
+        document.getElementById('stats-by-date').innerHTML = '<div class="empty-stats">暂无计时记录</div>';
+        document.getElementById('stats-by-hour').innerHTML = '<div class="empty-stats">暂无计时记录</div>';
+        document.getElementById('stats-recent').innerHTML = '<div class="empty-stats">暂无计时记录</div>';
+        return;
+    }
+
+    const totalSessions = filtered.length;
+    const totalSeconds = filtered.reduce((sum, r) => sum + r.durationSeconds, 0);
+    const avgMinutes = totalSessions > 0 ? Math.round(totalSeconds / totalSessions / 60) : 0;
+
+    document.getElementById('stats-summary').innerHTML = `
+        <div class="summary-card">
+            <div class="card-value">${totalSessions}</div>
+            <div class="card-label">总计时次数</div>
+        </div>
+        <div class="summary-card">
+            <div class="card-value">${formatDuration(totalSeconds)}</div>
+            <div class="card-label">总消费时长</div>
+        </div>
+        <div class="summary-card">
+            <div class="card-value">${avgMinutes}分钟</div>
+            <div class="card-label">平均每次</div>
+        </div>
+    `;
+
+    // 按桌号统计
+    const byTable = {};
+    filtered.forEach(rec => {
+        if (!byTable[rec.tableId]) byTable[rec.tableId] = { count: 0, totalSeconds: 0 };
+        byTable[rec.tableId].count++;
+        byTable[rec.tableId].totalSeconds += rec.durationSeconds;
+    });
+    const tableEntries = Object.entries(byTable).sort((a, b) => a[0] - b[0]);
+    const maxTableSeconds = Math.max(...tableEntries.map(e => e[1].totalSeconds), 1);
+
+    let tableHtml = '<table class="stats-table"><thead><tr><th>桌号</th><th>次数</th><th>消费时长</th><th></th></tr></thead><tbody>';
+    tableEntries.forEach(([id, data]) => {
+        const pct = Math.round((data.totalSeconds / maxTableSeconds) * 100);
+        tableHtml += `<tr><td>桌号 ${id}</td><td class="col-count">${data.count}次</td><td class="col-duration">${formatDuration(data.totalSeconds)}</td><td class="col-bar-wrap"><div class="col-bar-bg"><div class="col-bar-fill" style="width:${pct}%"></div></div></td></tr>`;
+    });
+    tableHtml += '</tbody></table>';
+    document.getElementById('stats-by-table').innerHTML = tableHtml;
+
+    // 按日期统计
+    const byDate = {};
+    filtered.forEach(rec => {
+        if (!byDate[rec.date]) byDate[rec.date] = { count: 0, totalSeconds: 0, tables: new Set() };
+        byDate[rec.date].count++;
+        byDate[rec.date].totalSeconds += rec.durationSeconds;
+        byDate[rec.date].tables.add(rec.tableId);
+    });
+    const dateEntries = Object.entries(byDate).sort((a, b) => b[0].localeCompare(a[0]));
+    const maxDateSeconds = Math.max(...dateEntries.map(e => e[1].totalSeconds), 1);
+
+    let dateHtml = '<table class="stats-table"><thead><tr><th>日期</th><th>次数</th><th>桌数</th><th>消费时长</th><th></th></tr></thead><tbody>';
+    dateEntries.forEach(([date, data]) => {
+        const pct = Math.round((data.totalSeconds / maxDateSeconds) * 100);
+        dateHtml += `<tr><td>${date}</td><td class="col-count">${data.count}次</td><td>${data.tables.size}桌</td><td class="col-duration">${formatDuration(data.totalSeconds)}</td><td class="col-bar-wrap"><div class="col-bar-bg"><div class="col-bar-fill" style="width:${pct}%"></div></div></td></tr>`;
+    });
+    dateHtml += '</tbody></table>';
+    document.getElementById('stats-by-date').innerHTML = dateHtml;
+
+    // 按时段统计（正在计时的桌数）
+    var byHour = {};
+    for (var h = 0; h < 24; h++) {
+        byHour[h] = { tables: new Set(), sessions: 0 };
+    }
+    filtered.forEach(function(rec) {
+        var startDt = new Date(rec.startTime);
+        var endDt = new Date(rec.endTime);
+        var startHour = startDt.getHours();
+        var endHour = endDt.getHours();
+        // 跨天的话只统计开始日的小时范围
+        var dayDiff = Math.floor((endDt - startDt) / 86400000);
+        if (dayDiff > 0) endHour = 23;
+        for (var h = startHour; h <= endHour; h++) {
+            byHour[h].tables.add(rec.tableId);
+            byHour[h].sessions++;
+        }
+    });
+    var hourEntries = Object.entries(byHour).filter(function(e) { return e[1].tables.size > 0; }).sort(function(a, b) { return parseInt(a[0]) - parseInt(b[0]); });
+    var maxHourCount = Math.max.apply(null, hourEntries.map(function(e) { return e[1].tables.size; }).concat([1]));
+
+    var hourHtml = '<table class="stats-table"><thead><tr><th>时段</th><th>计时桌数</th><th>计时次数</th><th></th></tr></thead><tbody>';
+    hourEntries.forEach(function(entry) {
+        var h = parseInt(entry[0]);
+        var data = entry[1];
+        var pct = Math.round((data.tables.size / maxHourCount) * 100);
+        var label = String(h).padStart(2, '0') + ':00-' + String((h + 1) % 24).padStart(2, '0') + ':00';
+        hourHtml += '<tr><td>' + label + '</td><td class="col-count">' + data.tables.size + '桌</td><td>' + data.sessions + '次</td><td class="col-bar-wrap"><div class="col-bar-bg"><div class="col-bar-fill" style="width:' + pct + '%"></div></div></td></tr>';
+    });
+    hourHtml += '</tbody></table>';
+    document.getElementById('stats-by-hour').innerHTML = hourHtml;
+
+    // 最近记录
+    const recent = filtered.slice(0, 20);
+    let recentHtml = '';
+    recent.forEach(rec => {
+        recentHtml += `<div class="recent-item"><div class="recent-table">${rec.tableId}</div><div class="recent-info"><div class="recent-date">${rec.date}</div><div class="recent-detail">${formatDateTime(rec.startTime)} → ${formatDateTime(rec.endTime)}</div></div><div class="recent-duration">${formatDuration(rec.durationSeconds)}</div></div>`;
+    });
+    document.getElementById('stats-recent').innerHTML = recentHtml || '<div class="empty-stats">暂无记录</div>';
+}
+
+// ===== 21:30 自动结束已核券桌台 =====
+function checkAutoEndClosing() {
+    const now = new Date();
+    // 构建今天的 21:30 时刻
+    const closingTime = new Date(now);
+    closingTime.setHours(AUTO_END_HOUR, AUTO_END_MINUTE, 0, 0);
+
+    // 还没到 21:30，不处理
+    if (now < closingTime) return;
+
+    let endedTables = [];
+    for (let i = 1; i <= TABLE_COUNT; i++) {
+        const table = appData.tables[i - 1];
+        // 只处理：正在计时 + 已核券 + 开始时间在今天21:30之前（21:30后新开的不自动结束）
+        if (!table.startTime || table.voucher !== '是') continue;
+        if (new Date(table.startTime) >= closingTime) continue;
+
+        // 记录历史并清空桌台数据
+        recordHistory(i);
+        table.startTime = null;
+        table.duration = '';
+        table.extraTime = '';
+        table.endTime = '';
+        table.paused = false;
+        table.pauseStartTime = null;
+        table.totalPausedMs = 0;
+        table.voucher = '';
+        table.status = '空闲';
+        resetNotification(i);
+        endedTables.push(i);
+    }
+
+    if (endedTables.length > 0) {
+        saveData();
+        renderAll();
+        const msg = `${AUTO_END_HOUR}:${String(AUTO_END_MINUTE).padStart(2,'0')} 已自动结束 ${endedTables.length} 桌计时：${endedTables.join('、')}号`;
+        showToast(msg, 5000);
+        showAlertBanner(msg);
+    }
+}
+
+// ===== 自动刷新 =====
+function autoRefresh() {
+    checkAutoEndClosing();
+    updateAllTables();
+    if (currentView === 'main') {
+        renderUnifiedList();
+        updateStats();
+    }
+    checkNotifications();
+}
+
+function startAutoRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(autoRefresh, REFRESH_INTERVAL);
+    startElapsedTimer();
+}
+
+// 1秒更新无消费时长桌台的已消费时长显示
+let elapsedTimer = null;
+function startElapsedTimer() {
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    elapsedTimer = setInterval(function() {
+        if (currentView !== 'main') return;
+        // 平面图：更新无消费时长桌台的已消费时长读秒（暂停时也保留时长，前面加 ⏸）
+        document.querySelectorAll('.fp-elapsed').forEach(function(el) {
+            var tIdx = parseInt(el.dataset.idx);
+            var table = appData.tables[tIdx - 1];
+            if (table && table.startTime && !table.endTime) {
+                el.textContent = (table.paused ? '⏸ ' : '') + formatElapsed(getElapsedDuration(table));
+            }
+        });
+        // 详情弹窗：同步更新已消费时长显示
+        document.querySelectorAll('[data-elapsed-val]').forEach(function(el) {
+            var tIdx = parseInt(el.dataset.elapsedVal);
+            var table = appData.tables[tIdx - 1];
+            if (table && table.startTime && !table.endTime) {
+                el.textContent = formatElapsed(getElapsedDuration(table));
+            }
+        });
+    }, 1000);
+}
+
+// ===== 缩放功能 =====
+let zoomState = { scale: 1, x: 0, y: 0 };
+let touchState = {
+    mode: null,
+    startX: 0, startY: 0,
+    startDist: 0, startScale: 1,
+    lastTap: 0
+};
+
+function applyZoom() {
+    const fp = document.getElementById('floor-plan');
+    if (!fp) return;
+    fp.style.transform = `translate(${zoomState.x}px, ${zoomState.y}px) scale(${zoomState.scale})`;
+}
+
+function zoomIn() {
+    zoomState.scale = Math.min(zoomState.scale * 1.25, 3);
+    applyZoom();
+}
+
+function zoomOut() {
+    zoomState.scale = Math.max(zoomState.scale / 1.25, 1);
+    if (zoomState.scale <= 1) { zoomState.x = 0; zoomState.y = 0; }
+    applyZoom();
+}
+
+function zoomReset() {
+    zoomState = { scale: 1, x: 0, y: 0 };
+    applyZoom();
+}
+
+function initZoom() {
+    const wrapper = document.getElementById('zoom-wrapper');
+    if (!wrapper) return;
+
+    // 双指缩放 + 单指拖拽
+    wrapper.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+            e.preventDefault();
+            touchState.mode = 'pinch';
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            touchState.startDist = Math.sqrt(dx * dx + dy * dy);
+            touchState.startScale = zoomState.scale;
+            const fp = document.getElementById('floor-plan');
+            if (fp) fp.classList.add('no-transition');
+        } else if (e.touches.length === 1 && zoomState.scale > 1.05) {
+            // 双击检测
+            const now = Date.now();
+            if (now - touchState.lastTap < 300) {
+                zoomReset();
+                touchState.lastTap = 0;
+                return;
+            }
+            touchState.lastTap = now;
+            touchState.mode = 'pan';
+            touchState.startX = e.touches[0].clientX - zoomState.x;
+            touchState.startY = e.touches[0].clientY - zoomState.y;
+            const fp = document.getElementById('floor-plan');
+            if (fp) fp.classList.add('no-transition');
+        }
+    }, { passive: false });
+
+    wrapper.addEventListener('touchmove', (e) => {
+        if (touchState.mode === 'pinch' && e.touches.length === 2) {
+            e.preventDefault();
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            zoomState.scale = Math.max(1, Math.min(3, touchState.startScale * (dist / touchState.startDist)));
+            if (zoomState.scale <= 1) { zoomState.x = 0; zoomState.y = 0; }
+            applyZoom();
+        } else if (touchState.mode === 'pan' && e.touches.length === 1) {
+            e.preventDefault();
+            zoomState.x = e.touches[0].clientX - touchState.startX;
+            zoomState.y = e.touches[0].clientY - touchState.startY;
+            applyZoom();
+        }
+    }, { passive: false });
+
+    wrapper.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0) {
+            touchState.mode = null;
+            const fp = document.getElementById('floor-plan');
+            if (fp) fp.classList.remove('no-transition');
+        } else if (e.touches.length === 1) {
+            touchState.mode = 'pan';
+            touchState.startX = e.touches[0].clientX - zoomState.x;
+            touchState.startY = e.touches[0].clientY - zoomState.y;
+        }
+    });
+
+    // 鼠标滚轮缩放（桌面端）
+    wrapper.addEventListener('wheel', (e) => {
+        if (e.ctrlKey) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            zoomState.scale = Math.max(1, Math.min(3, zoomState.scale * delta));
+            if (zoomState.scale <= 1) { zoomState.x = 0; zoomState.y = 0; }
+            applyZoom();
+        }
+    }, { passive: false });
+}
+
+// ===== 初始化 =====
+function init() {
+    loadNotifiedKeys();
+    renderAll();
+    startAutoRefresh();
+    requestNotificationPermission();
+    initZoom();
+    initAutoBackup();
+    checkEmptyDataOnLaunch();
+}
+
+document.addEventListener('DOMContentLoaded', init);
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+        updateAllTables();
+        if (currentView === 'main') {
+            renderUnifiedList();
+            updateStats();
+        }
+        updateNotifyButton();
+        updateBackupButtonState();
+    } else {
+        // 页面隐藏时立即保存到备份文件
+        if (autoBackupEnabled) autoSaveToFile();
+    }
+});
+
+// 页面关闭前保存到备份文件
+window.addEventListener('pagehide', () => {
+    if (autoBackupEnabled) autoSaveToFile();
+});
+</script>
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js').catch(e => console.log('SW注册失败:', e));
+            navigator.serviceWorker.register('sw.js').then(reg => {
+                // 每次页面加载时主动检查 SW 更新
+                reg.update();
+                // 检测到新版本时立即激活，不等旧标签页关闭
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    newWorker.addEventListener('statechange', () => {
+                        if (newWorker.state === 'activated') {
+                            // 新 SW 已激活，自动刷新页面加载最新内容
+                            window.location.reload();
+                        }
+                    });
+                });
+            }).catch(e => console.log('SW注册失败:', e));
         }
     </script>
 </body>

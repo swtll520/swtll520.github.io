@@ -1951,6 +1951,8 @@ body {
 // ===== 常量 =====
 const TABLE_COUNT = 20;
 const DURATION_OPTIONS = ['1小时', '2小时', '3小时', '全天', '上午场', '周末上午场', '工作日下午场'];
+// 补时时长选项：在消费时长选项基础上增加"半小时"（0.5 小时）
+const EXTRA_TIME_OPTIONS = ['半小时', '1小时', '2小时', '3小时', '全天', '上午场', '周末上午场', '工作日下午场'];
 const AFTERNOON_SESSION_START = 13 * 60 + 55; // 工作日下午场可选起始：13:55
 const AFTERNOON_SESSION_END = 18 * 60;        // 工作日下午场可选截止：18:00
 // 双人位配对：17/18、19/20 互为同步桌（开始计时、消费时长、补时时长可同步）
@@ -2764,6 +2766,7 @@ function confirmCallback(result) {
 // ===== 时间工具 =====
 function parseDuration(dur) {
     if (!dur || dur === '') return 0;
+    if (dur === '半小时') return 0.5;
     if (dur === '1小时') return 1;
     if (dur === '2小时') return 2;
     if (dur === '3小时') return 3;
@@ -2790,7 +2793,7 @@ function calculateEndTime(startTime, dur1, dur2) {
                 // 保持14:00
             } else {
                 const h2 = parseDuration(dur2);
-                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+                if (h2 !== 0) d.setTime(d.getTime() + h2 * 3600000);
             }
         }
         return d.toISOString();
@@ -2808,7 +2811,7 @@ function calculateEndTime(startTime, dur1, dur2) {
                 // 保持13:00
             } else {
                 const h2 = parseDuration(dur2);
-                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+                if (h2 !== 0) d.setTime(d.getTime() + h2 * 3600000);
             }
         }
         return d.toISOString();
@@ -2826,7 +2829,7 @@ function calculateEndTime(startTime, dur1, dur2) {
                 // 保持18:00
             } else {
                 const h2 = parseDuration(dur2);
-                if (h2 > 0) d.setTime(d.getTime() + h2 * 3600000);
+                if (h2 !== 0) d.setTime(d.getTime() + h2 * 3600000);
             }
         }
         return d.toISOString();
@@ -2845,7 +2848,7 @@ function calculateEndTime(startTime, dur1, dur2) {
     // 上午场作为补时时长
     if (dur2 === '上午场') {
         const d = new Date(startTime);
-        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        if (h1 !== 0) d.setTime(d.getTime() + h1 * 3600000);
         // 如果结束时间在14:00之前，设为14:00
         if (d.getHours() < 14) {
             d.setHours(14, 0, 0, 0);
@@ -2856,7 +2859,7 @@ function calculateEndTime(startTime, dur1, dur2) {
     // 周末上午场作为补时时长
     if (dur2 === '周末上午场') {
         const d = new Date(startTime);
-        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        if (h1 !== 0) d.setTime(d.getTime() + h1 * 3600000);
         // 如果结束时间在13:00之前，设为13:00
         if (d.getHours() < 13) {
             d.setHours(13, 0, 0, 0);
@@ -2867,7 +2870,7 @@ function calculateEndTime(startTime, dur1, dur2) {
     // 工作日下午场作为补时时长
     if (dur2 === '工作日下午场') {
         const d = new Date(startTime);
-        if (h1 > 0) d.setTime(d.getTime() + h1 * 3600000);
+        if (h1 !== 0) d.setTime(d.getTime() + h1 * 3600000);
         // 如果结束时间在18:00之前，设为18:00
         if (d.getHours() < 18) {
             d.setHours(18, 0, 0, 0);
@@ -2999,7 +3002,7 @@ function doStartTable(idx) {
     const start = new Date();
     start.setTime(start.getTime() + START_DELAY_MINUTES * 60000);
     table.startTime = start.toISOString();
-    table.actualStart = new Date().toISOString(); // 点击时刻：读秒立即从此刻开始
+    table.actualStart = null; // 读秒以 startTime（点击 +5 分钟）为基准，不再使用点击时刻
     table.duration = '';
     table.extraTime = '';
     table.endTime = '';
@@ -3599,11 +3602,11 @@ function doResumeTable(idx) {
     saveData();
 }
 
-// 计算已消费时长（扣除暂停时间；优先用点击开始计时的时刻，读秒立即生效）
+// 计算已消费时长（扣除暂停时间；以开始时间 startTime 为基准，即开始计时 5 分钟后才起算读秒）
 function getElapsedDuration(table) {
     if (!table.startTime) return 0;
     const now = new Date();
-    const start = new Date(table.actualStart || table.startTime);
+    const start = new Date(table.startTime);
     let elapsed = now - start;
     if (table.totalPausedMs) elapsed -= table.totalPausedMs;
     if (table.paused && table.pauseStartTime) elapsed -= (now - new Date(table.pauseStartTime));
@@ -3829,7 +3832,7 @@ function executeTransfer(fromIdx, toIdx, transferType) {
     if (type === 'timing' || type === 'all') {
         // 转移计时数据
         toTable.startTime = fromTable.startTime;
-        toTable.actualStart = fromTable.actualStart;
+        toTable.actualStart = null;
         toTable.duration = fromTable.duration;
         toTable.extraTime = fromTable.extraTime;
         toTable.endTime = fromTable.endTime;
@@ -3935,7 +3938,7 @@ function showTableDetail(idx) {
             <label class="form-label">补时时长</label>
             <select class="form-select" onchange="syncPairField(${idx}, 'extraTime', this.value)">
                 <option value="">请选择</option>
-                ${DURATION_OPTIONS.map(o => `<option value="${o}" ${table.extraTime === o ? 'selected' : ''}>${o}</option>`).join('')}
+                ${EXTRA_TIME_OPTIONS.map(o => `<option value="${o}" ${table.extraTime === o ? 'selected' : ''}>${o}</option>`).join('')}
             </select>
         </div>
 
@@ -4104,7 +4107,7 @@ function saveStartTime(idx, isWide) {
     if (isNaN(newTime.getTime())) { showToast('时间格式错误'); return; }
     const table = appData.tables[idx - 1];
     table.startTime = newTime.toISOString();
-    table.actualStart = newTime.toISOString();
+    table.actualStart = null;
     resetNotification(idx);
     updateTableStatus(idx);
     saveData();

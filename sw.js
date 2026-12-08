@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v30';
+const CACHE_VERSION = 'v31';
 const CACHE_NAME = `timer-app-${CACHE_VERSION}`;
 const ASSETS = [
     './',

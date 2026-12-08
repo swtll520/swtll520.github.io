@@ -4189,7 +4189,7 @@ function showTableDetail(idx) {
                 `<button class="btn btn-start" onclick="startTable(${idx})">开始计时</button>` :
                 `<button class="btn btn-end" onclick="endTable(${idx})">结束计时</button>`
             }
-            ${table.startTime && (!table.endTime || table.voucher === '是') ?
+            ${table.startTime ?
                 (table.paused ?
                     `<button class="btn btn-resume" onclick="resumeTable(${idx})">恢复计时</button>` :
                     `<button class="btn btn-pause" onclick="pauseTable(${idx})">暂停计时</button>`

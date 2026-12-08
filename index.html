@@ -203,6 +203,60 @@ body {
 .backup-btn:hover { color: #fff; background: rgba(255,255,255,0.25); }
 .backup-btn.active { color: #fff; background: rgba(76,175,80,0.4); }
 
+/* 一键结束按钮 */
+.batch-end-btn {
+    background: rgba(255,68,68,0.85);
+    border: none;
+    border-radius: 20px;
+    padding: 0 12px;
+    height: 32px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.2s;
+}
+.batch-end-btn:hover { background: rgba(255,68,68,1); }
+.batch-end-btn:active { transform: scale(0.97); }
+
+/* 一键结束弹窗 */
+.batch-end-toolbar {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+}
+.batch-end-count {
+    margin-left: auto; font-size: 12px; color: #888; white-space: nowrap;
+}
+.batch-end-list {
+    max-height: 46vh; overflow-y: auto;
+    border: 1px solid var(--border, #e0e0e0); border-radius: 8px;
+}
+.batch-end-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 12px; cursor: pointer; font-size: 14px;
+    border-bottom: 1px solid var(--border, #ececec);
+}
+.batch-end-item:last-child { border-bottom: none; }
+.batch-end-item:active { background: #f7f7f7; }
+.batch-end-check {
+    width: 18px; height: 18px; flex-shrink: 0; cursor: pointer;
+}
+.batch-end-num { font-weight: 600; color: #333; min-width: 58px; }
+.batch-tag {
+    font-size: 11px; padding: 2px 7px; border-radius: 10px;
+    background: #eee; color: #666; white-space: nowrap;
+}
+.batch-tag.yes { background: rgba(76,175,80,0.15); color: #2e7d32; }
+.batch-tag.no { background: rgba(255,152,0,0.18); color: #e65100; }
+.batch-end-detail {
+    margin-left: auto; font-size: 12px; color: #888;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.batch-end-hint {
+    font-size: 12px; color: #999; margin-top: 10px; line-height: 1.5;
+}
+
 /* 备份弹窗 */
 .backup-modal-body { padding: 4px 0; }
 .backup-desc {
@@ -961,10 +1015,12 @@ body {
 }
 
 .fp-elapsed {
-    font-size: 14px;
+    font-size: clamp(9px, 1.8vmin, 13px);
     font-weight: 700;
     color: #2196F3;
     font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    white-space: nowrap;
 }
 
 .fp-elapsed.paused {
@@ -1737,6 +1793,7 @@ body {
                 </div>
             </div>
             <div class="header-stats">
+                <button class="batch-end-btn" onclick="openBatchEndModal()" title="一键结束计时">一键结束</button>
                 <button class="backup-btn" id="backup-btn" onclick="openBackupModal()" title="数据备份">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -1923,6 +1980,19 @@ body {
         </div>
     </div>
 
+    <!-- 一键结束计时弹窗 -->
+    <div class="modal-overlay" id="modal-batch-end" onclick="closeModal('modal-batch-end', event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2>一键结束计时</h2>
+                <button class="modal-close" onclick="closeModal('modal-batch-end')">&times;</button>
+            </div>
+            <div class="modal-body" id="batch-end-body">
+                <!-- 动态内容 -->
+            </div>
+        </div>
+    </div>
+
     <!-- Toast 提示 -->
     <div class="toast" id="toast"></div>
 
@@ -1995,8 +2065,6 @@ const VOUCHER_OPTIONS = ['否', '是'];
 const REFRESH_INTERVAL = 30000; // 30秒刷新
 const START_DELAY_MINUTES = 5; // 开始时间 = 当前时间 + 5分钟
 const NOTIFY_BEFORE_MINUTES = 5; // 预计结束前5分钟提醒
-const AUTO_END_HOUR = 21;        // 自动结束计时-小时
-const AUTO_END_MINUTE = 30;      // 自动结束计时-分钟
 const HISTORY_STORAGE_KEY = 'timer_app_history';
 
 // 颜色
@@ -2097,6 +2165,7 @@ function migrateData(data) {
             if (t.voucher === undefined) t.voucher = '';
             if (t.paused === undefined) t.paused = false;
             if (t.pauseStartTime === undefined) t.pauseStartTime = null;
+            if (t.pausedRemainingMs === undefined) t.pausedRemainingMs = null;
             if (t.totalPausedMs === undefined) t.totalPausedMs = 0;
         });
     }
@@ -3066,10 +3135,96 @@ function doEndTable(idx) {
     table.endTime = '';
     table.paused = false;
     table.pauseStartTime = null;
+    table.pausedRemainingMs = null;
     table.totalPausedMs = 0;
     table.voucher = '';
     table.status = '空闲';
     saveData();
+}
+
+// ===== 一键结束计时 =====
+// 打开弹窗：列出当前所有正在计时的桌台，默认全选，可手动多选
+function openBatchEndModal() {
+    const timing = [];
+    for (let i = 1; i <= TABLE_COUNT; i++) {
+        if (appData.tables[i - 1].startTime) timing.push(i);
+    }
+    if (!timing.length) {
+        showToast('当前没有正在计时的桌台');
+        return;
+    }
+    const rows = timing.map(i => {
+        const t = appData.tables[i - 1];
+        const tag = t.voucher === '是'
+            ? '<span class="batch-tag yes">已核券</span>'
+            : '<span class="batch-tag no">未核券</span>';
+        const cd = t.endTime ? getCountdown(t.endTime) : null;
+        const detail = cd ? `剩余 ${cd.text}` : `已消费 ${formatElapsed(getElapsedDuration(t))}`;
+        return `
+            <label class="batch-end-item">
+                <input type="checkbox" class="batch-end-check" value="${i}" checked onchange="updateBatchEndCount()">
+                <span class="batch-end-num">${i}号桌</span>
+                ${tag}
+                <span class="batch-end-detail">${detail}</span>
+            </label>`;
+    }).join('');
+
+    document.getElementById('batch-end-body').innerHTML = `
+        <div class="batch-end-toolbar">
+            <button class="btn btn-secondary btn-sm" onclick="setBatchEndAll(true)">全选</button>
+            <button class="btn btn-secondary btn-sm" onclick="setBatchEndAll(false)">全不选</button>
+            <span class="batch-end-count" id="batch-end-count"></span>
+        </div>
+        <div class="batch-end-list">${rows}</div>
+        <div class="batch-end-hint">结束所选桌台将清空其计时数据并记入历史；未核券桌台会额外弹窗确认。</div>
+        <button class="btn btn-end" style="width:100%;padding:14px;margin-top:12px;" onclick="submitBatchEnd()">结束所选桌台计时</button>
+    `;
+    updateBatchEndCount();
+    openModal('modal-batch-end');
+}
+
+// 全选 / 全不选
+function setBatchEndAll(checked) {
+    document.querySelectorAll('.batch-end-check').forEach(c => { c.checked = checked; });
+    updateBatchEndCount();
+}
+
+// 更新已选数量
+function updateBatchEndCount() {
+    const total = document.querySelectorAll('.batch-end-check').length;
+    const checked = document.querySelectorAll('.batch-end-check:checked').length;
+    const el = document.getElementById('batch-end-count');
+    if (el) el.textContent = `已选 ${checked} / ${total} 桌`;
+}
+
+// 提交：所选桌台含未核券时先弹窗确认
+function submitBatchEnd() {
+    const ids = Array.from(document.querySelectorAll('.batch-end-check:checked'))
+        .map(c => parseInt(c.value));
+    if (!ids.length) {
+        showToast('请至少选择一桌');
+        return;
+    }
+    const novoucher = ids.filter(i => appData.tables[i - 1].voucher !== '是');
+    closeModal('modal-batch-end');
+    if (novoucher.length) {
+        showConfirm(`所选桌台中有 ${novoucher.length} 桌未核券（${novoucher.join('、')}号），确定仍要结束计时并清空数据？`, () => {
+            doBatchEnd(ids);
+        });
+        return;
+    }
+    doBatchEnd(ids);
+}
+
+// 批量结束（核心）
+function doBatchEnd(ids) {
+    ids.forEach(i => doEndTable(i));
+    saveData();
+    renderAll();
+    if (document.getElementById('modal-status').classList.contains('show')) {
+        closeModal('modal-status');
+    }
+    showToast(`已结束 ${ids.length} 桌计时：${ids.join('、')}号`, 5000);
 }
 
 // 更新单桌状态
@@ -3080,7 +3235,16 @@ function updateTableStatus(idx) {
         table.endTime = null;
         return;
     }
-    const endTime = calculateEndTime(table.startTime, table.duration, table.extraTime);
+    let endTime = calculateEndTime(table.startTime, table.duration, table.extraTime);
+    // 暂停期间不计入消费时长：结束时间顺延暂停时长
+    if (endTime) {
+        if (table.paused && table.pausedRemainingMs != null) {
+            // 暂停中：剩余时间保持暂停时刻的值（随当前时间滑动，倒计时冻结）
+            endTime = new Date(Date.now() + table.pausedRemainingMs).toISOString();
+        } else if (table.totalPausedMs) {
+            endTime = new Date(new Date(endTime).getTime() + table.totalPausedMs).toISOString();
+        }
+    }
     table.endTime = endTime;
     const voucher = table.voucher;
     if (voucher === '否') {
@@ -3561,6 +3725,10 @@ function doPauseTable(idx) {
     if (!table.startTime || table.paused) return;
     table.paused = true;
     table.pauseStartTime = new Date().toISOString();
+    // 有结束时间的桌台：记录暂停时刻的剩余时间，倒计时冻结
+    if (table.endTime) {
+        table.pausedRemainingMs = Math.max(0, new Date(table.endTime) - new Date(table.pauseStartTime));
+    }
     saveData();
 }
 
@@ -3597,8 +3765,16 @@ function doResumeTable(idx) {
     const pauseStart = new Date(table.pauseStartTime);
     const now = new Date();
     table.totalPausedMs = (table.totalPausedMs || 0) + (now - pauseStart);
+    // 有结束时间的桌台：从恢复时刻起顺延剩余时间
+    if (table.endTime) {
+        const remain = (table.pausedRemainingMs != null)
+            ? table.pausedRemainingMs
+            : Math.max(0, new Date(table.endTime) - now);
+        table.endTime = new Date(now.getTime() + remain).toISOString();
+    }
     table.paused = false;
     table.pauseStartTime = null;
+    table.pausedRemainingMs = null;
     saveData();
 }
 
@@ -3837,6 +4013,11 @@ function executeTransfer(fromIdx, toIdx, transferType) {
         toTable.extraTime = fromTable.extraTime;
         toTable.endTime = fromTable.endTime;
         toTable.voucher = fromTable.voucher;
+        // 暂停状态一并转移
+        toTable.paused = fromTable.paused;
+        toTable.pauseStartTime = fromTable.pauseStartTime;
+        toTable.pausedRemainingMs = fromTable.pausedRemainingMs != null ? fromTable.pausedRemainingMs : null;
+        toTable.totalPausedMs = fromTable.totalPausedMs || 0;
         // 清空源桌计时
         fromTable.startTime = null;
         fromTable.actualStart = null;
@@ -3844,6 +4025,10 @@ function executeTransfer(fromIdx, toIdx, transferType) {
         fromTable.extraTime = '';
         fromTable.endTime = null;
         fromTable.voucher = '';
+        fromTable.paused = false;
+        fromTable.pauseStartTime = null;
+        fromTable.pausedRemainingMs = null;
+        fromTable.totalPausedMs = 0;
         resetNotification(fromIdx);
         resetNotification(toIdx);
     }
@@ -3918,7 +4103,7 @@ function showTableDetail(idx) {
                 <span class="form-info-label">${countdown.isOver ? '已超时' : '剩余时间'}</span>
                 <span class="form-info-value countdown ${countdown.isOver ? 'warning' : ''}">${countdown.text}</span>
             </div>` : ''}
-            ${table.startTime && !table.endTime ? `
+            ${table.startTime ? `
             <div class="form-info-row" data-elapsed-row="${idx}">
                 <span class="form-info-label">${table.paused ? '⏸ 已暂停' : '已消费时长'}</span>
                 <span class="form-info-value countdown ${table.paused ? 'warning' : ''}" data-elapsed-val="${idx}">${formatElapsed(getElapsedDuration(table))}</span>
@@ -3957,7 +4142,7 @@ function showTableDetail(idx) {
                 `<button class="btn btn-start" onclick="startTable(${idx})">开始计时</button>` :
                 `<button class="btn btn-end" onclick="endTable(${idx})">结束计时</button>`
             }
-            ${table.startTime && !table.endTime ?
+            ${table.startTime && (!table.endTime || table.voucher === '是') ?
                 (table.paused ?
                     `<button class="btn btn-resume" onclick="resumeTable(${idx})">恢复计时</button>` :
                     `<button class="btn btn-pause" onclick="pauseTable(${idx})">暂停计时</button>`
@@ -4203,9 +4388,12 @@ function renderFloorPlan() {
             let centerHtml = '';
             // 计时信息
             if (table.startTime && countdown) {
-                const range = `${formatTime(table.startTime)}→${formatTime(table.endTime)}`;
+                const range = `${formatTime(table.startTime)}→${formatTime(table.endTime)}${table.paused ? '（已暂停）' : ''}`;
+                // 已消费时长：有消费时长/补时时长的桌台（无论是否核券）与已核券桌台均显示
+                const elapsedHtml = `<div class="fp-elapsed ${table.paused ? 'paused' : ''}" data-idx="${item.id}">${table.paused ? '⏸ ' : ''}${formatElapsed(getElapsedDuration(table))}</div>`;
                 centerHtml = `
-                    <div class="fp-countdown ${countdown.isOver ? 'warning' : ''}">${countdown.text}</div>
+                    <div class="fp-countdown ${countdown.isOver && !table.paused ? 'warning' : ''}">${table.paused ? '⏸ ' : ''}${countdown.text}</div>
+                    ${elapsedHtml}
                     <div class="fp-time-range">${range}</div>
                 `;
             } else if (table.startTime && !table.endTime) {
@@ -4470,50 +4658,8 @@ function renderStats() {
     document.getElementById('stats-recent').innerHTML = recentHtml || '<div class="empty-stats">暂无记录</div>';
 }
 
-// ===== 21:30 自动结束已核券桌台 =====
-function checkAutoEndClosing() {
-    const now = new Date();
-    // 构建今天的 21:30 时刻
-    const closingTime = new Date(now);
-    closingTime.setHours(AUTO_END_HOUR, AUTO_END_MINUTE, 0, 0);
-
-    // 还没到 21:30，不处理
-    if (now < closingTime) return;
-
-    let endedTables = [];
-    for (let i = 1; i <= TABLE_COUNT; i++) {
-        const table = appData.tables[i - 1];
-        // 只处理：正在计时 + 已核券 + 开始时间在今天21:30之前（21:30后新开的不自动结束）
-        if (!table.startTime || table.voucher !== '是') continue;
-        if (new Date(table.startTime) >= closingTime) continue;
-
-        // 记录历史并清空桌台数据
-        recordHistory(i);
-        table.startTime = null;
-        table.duration = '';
-        table.extraTime = '';
-        table.endTime = '';
-        table.paused = false;
-        table.pauseStartTime = null;
-        table.totalPausedMs = 0;
-        table.voucher = '';
-        table.status = '空闲';
-        resetNotification(i);
-        endedTables.push(i);
-    }
-
-    if (endedTables.length > 0) {
-        saveData();
-        renderAll();
-        const msg = `${AUTO_END_HOUR}:${String(AUTO_END_MINUTE).padStart(2,'0')} 已自动结束 ${endedTables.length} 桌计时：${endedTables.join('、')}号`;
-        showToast(msg, 5000);
-        showAlertBanner(msg);
-    }
-}
-
 // ===== 自动刷新 =====
 function autoRefresh() {
-    checkAutoEndClosing();
     updateAllTables();
     if (currentView === 'main') {
         renderUnifiedList();
@@ -4528,17 +4674,17 @@ function startAutoRefresh() {
     startElapsedTimer();
 }
 
-// 1秒更新无消费时长桌台的已消费时长显示
+// 1秒更新已消费时长显示（所有计时中的桌台）
 let elapsedTimer = null;
 function startElapsedTimer() {
     if (elapsedTimer) clearInterval(elapsedTimer);
     elapsedTimer = setInterval(function() {
         if (currentView !== 'main') return;
-        // 平面图：更新无消费时长桌台的已消费时长读秒（暂停时也保留时长，前面加 ⏸）
+        // 平面图：更新已消费时长读秒（暂停时也保留时长，前面加 ⏸）
         document.querySelectorAll('.fp-elapsed').forEach(function(el) {
             var tIdx = parseInt(el.dataset.idx);
             var table = appData.tables[tIdx - 1];
-            if (table && table.startTime && !table.endTime) {
+            if (table && table.startTime) {
                 el.textContent = (table.paused ? '⏸ ' : '') + formatElapsed(getElapsedDuration(table));
             }
         });
@@ -4546,7 +4692,7 @@ function startElapsedTimer() {
         document.querySelectorAll('[data-elapsed-val]').forEach(function(el) {
             var tIdx = parseInt(el.dataset.elapsedVal);
             var table = appData.tables[tIdx - 1];
-            if (table && table.startTime && !table.endTime) {
+            if (table && table.startTime) {
                 el.textContent = formatElapsed(getElapsedDuration(table));
             }
         });

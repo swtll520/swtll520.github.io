@@ -1052,6 +1052,16 @@ body {
     color: #fff;
 }
 
+/* 脆皮捏捏（仅占用不计时）按钮 */
+.btn-occupy {
+    background: linear-gradient(135deg, #9C27B0, #7B1FA2);
+    color: #fff;
+}
+.btn-unoccupy {
+    background: linear-gradient(135deg, #757575, #616161);
+    color: #fff;
+}
+
 .btn-resume {
     background: linear-gradient(135deg, #4CAF50, #45a049);
     color: #fff;
@@ -1068,6 +1078,20 @@ body {
 
 .fp-elapsed.paused {
     color: #FF9800;
+}
+
+/* 脆皮捏捏（仅占用不计时）预览标签 */
+.fp-occupy-label {
+    font-size: clamp(10px, 2vmin, 14px);
+    font-weight: 700;
+    color: #7B1FA2;
+    white-space: nowrap;
+}
+.fp-group-occupy {
+    font-size: clamp(9px, 1.8vmin, 12px);
+    font-weight: 700;
+    color: #7B1FA2;
+    white-space: nowrap;
 }
 
 .btn-detail {
@@ -2214,6 +2238,7 @@ function migrateData(data) {
             if (t.pauseStartTime === undefined) t.pauseStartTime = null;
             if (t.pausedRemainingMs === undefined) t.pausedRemainingMs = null;
             if (t.totalPausedMs === undefined) t.totalPausedMs = 0;
+            if (t.occupyOnly === undefined) t.occupyOnly = false;
         });
     }
     // 确保预约列表存在
@@ -2238,7 +2263,8 @@ function initData() {
             duration: '',
             extraTime: '',
             endTime: null,
-            voucher: ''
+            voucher: '',
+            occupyOnly: false
         });
         data.reservations.push({
             id: i,
@@ -3112,9 +3138,28 @@ function startTable(idx) {
 }
 
 // 执行开始计时（核心，不做任何询问）
+// 脆皮捏捏（仅占用不计时）：切换桌台的占用标记，不启动计时
+function toggleOccupy(idx) {
+    const table = appData.tables[idx - 1];
+    if (table.startTime) return; // 已在计时则忽略
+    // 结束占用（取消占用）需已核券，与"结束计时"规则一致
+    if (table.occupyOnly && table.voucher !== '是') {
+        showToast('只有核券为"是"才能结束占用');
+        return;
+    }
+    table.occupyOnly = !table.occupyOnly;
+    if (!table.occupyOnly) table.voucher = ''; // 取消占用后清空核券标记
+    updateTableStatus(idx);
+    saveData();
+    renderAll();
+    showTableDetail(idx);
+    showToast(table.occupyOnly ? `桌号 ${idx} 已标记为占用（脆皮捏捏）` : `桌号 ${idx} 已取消占用`);
+}
+
 function doStartTable(idx) {
     const table = appData.tables[idx - 1];
     if (table.startTime) return;
+    table.occupyOnly = false; // 开始正式计时时清除"仅占用"标记
     const start = new Date();
     start.setTime(start.getTime() + START_DELAY_MINUTES * 60000);
     table.startTime = start.toISOString();
@@ -3185,6 +3230,7 @@ function doEndTable(idx) {
     table.pausedRemainingMs = null;
     table.totalPausedMs = 0;
     table.voucher = '';
+    table.occupyOnly = false;
     table.status = '空闲';
     saveData();
 }
@@ -3194,19 +3240,27 @@ function doEndTable(idx) {
 function openBatchEndModal() {
     const timing = [];
     for (let i = 1; i <= TABLE_COUNT; i++) {
-        if (appData.tables[i - 1].startTime) timing.push(i);
+        const t = appData.tables[i - 1];
+        // 正在计时的桌台 + 脆皮捏捏（仅占用）桌台都纳入可选清单
+        if (t.startTime || t.occupyOnly) timing.push(i);
     }
     if (!timing.length) {
-        showToast('当前没有正在计时的桌台');
+        showToast('当前没有正在计时或占用的桌台');
         return;
     }
     const rows = timing.map(i => {
         const t = appData.tables[i - 1];
+        const isOccupy = !t.startTime && t.occupyOnly;
         const tag = t.voucher === '是'
             ? '<span class="batch-tag yes">已核券</span>'
             : '<span class="batch-tag no">未核券</span>';
-        const cd = t.endTime ? getCountdown(t.endTime) : null;
-        const detail = cd ? `剩余 ${cd.text}` : `已消费 ${formatElapsed(getElapsedDuration(t))}`;
+        let detail;
+        if (isOccupy) {
+            detail = '脆皮捏捏（占用）';
+        } else {
+            const cd = t.endTime ? getCountdown(t.endTime) : null;
+            detail = cd ? `剩余 ${cd.text}` : `已消费 ${formatElapsed(getElapsedDuration(t))}`;
+        }
         return `
             <label class="batch-end-item">
                 <input type="checkbox" class="batch-end-check" value="${i}" checked onchange="updateBatchEndCount()">
@@ -3223,8 +3277,8 @@ function openBatchEndModal() {
             <span class="batch-end-count" id="batch-end-count"></span>
         </div>
         <div class="batch-end-list">${rows}</div>
-        <div class="batch-end-hint">结束所选桌台将清空其计时数据并记入历史；未核券桌台会额外弹窗确认。</div>
-        <button class="btn btn-end" style="width:100%;padding:14px;margin-top:12px;" onclick="submitBatchEnd()">结束所选桌台计时</button>
+        <div class="batch-end-hint">结束所选桌台将清空数据；未核券桌台会额外弹窗确认。</div>
+        <button class="btn btn-end" style="width:100%;padding:14px;margin-top:12px;" onclick="submitBatchEnd()">结束所选桌台</button>
     `;
     updateBatchEndCount();
     openModal('modal-batch-end');
@@ -3255,7 +3309,7 @@ function submitBatchEnd() {
     const novoucher = ids.filter(i => appData.tables[i - 1].voucher !== '是');
     closeModal('modal-batch-end');
     if (novoucher.length) {
-        showConfirm(`所选桌台中有 ${novoucher.length} 桌未核券（${novoucher.join('、')}号），确定仍要结束计时并清空数据？`, () => {
+        showConfirm(`所选桌台中有 ${novoucher.length} 桌未核券（${novoucher.join('、')}号），确定仍要结束并清空数据？`, () => {
             doBatchEnd(ids);
         });
         return;
@@ -3271,14 +3325,15 @@ function doBatchEnd(ids) {
     if (document.getElementById('modal-status').classList.contains('show')) {
         closeModal('modal-status');
     }
-    showToast(`已结束 ${ids.length} 桌计时：${ids.join('、')}号`, 5000);
+    showToast(`已结束 ${ids.length} 桌：${ids.join('、')}号`, 5000);
 }
 
 // 更新单桌状态
 function updateTableStatus(idx) {
     const table = appData.tables[idx - 1];
     if (!table.startTime) {
-        table.status = '空闲';
+        // 脆皮捏捏：不计时但标记为占用（occupyOnly），刷新后仍保持占用
+        table.status = table.occupyOnly ? '占用' : '空闲';
         table.endTime = null;
         return;
     }
@@ -4173,7 +4228,8 @@ function showTableDetail(idx) {
                 ${EXTRA_TIME_OPTIONS.map(o => `<option value="${o}" ${table.extraTime === o ? 'selected' : ''}>${o}</option>`).join('')}
             </select>
         </div>
-
+        ` : ''}
+        ${(table.startTime || table.occupyOnly) ? `
         <div class="form-group">
             <label class="form-label">是否核券</label>
             <select class="form-select" onchange="syncPairField(${idx}, 'voucher', this.value)">
@@ -4186,7 +4242,11 @@ function showTableDetail(idx) {
 
         <div style="display:flex;gap:8px;margin-top:20px;flex-wrap:wrap;">
             ${!table.startTime ?
-                `<button class="btn btn-start" onclick="startTable(${idx})">开始计时</button>` :
+                `<button class="btn btn-start" onclick="startTable(${idx})">开始计时</button>
+                ${table.occupyOnly
+                    ? `<button class="btn btn-unoccupy" onclick="toggleOccupy(${idx})">取消占用</button>`
+                    : `<button class="btn btn-occupy" onclick="toggleOccupy(${idx})">脆皮捏捏</button>`
+                }` :
                 `<button class="btn btn-end" onclick="endTable(${idx})">结束计时</button>`
             }
             ${table.startTime ?
@@ -4433,8 +4493,12 @@ function renderFloorPlan() {
             const hasRes = activeRes.length > 0;
 
             let centerHtml = '';
+            // 脆皮捏捏（仅占用不计时）：显示文字而非时间
+            if (table.occupyOnly && !table.startTime) {
+                centerHtml = `<div class="fp-occupy-label">脆皮捏捏</div>`;
+            }
             // 计时信息
-            if (table.startTime && countdown) {
+            else if (table.startTime && countdown) {
                 const range = `${formatTime(table.startTime)}→${formatTime(table.endTime)}${table.paused ? '（已暂停）' : ''}`;
                 // 已消费时长：有消费时长/补时时长的桌台（无论是否核券）与已核券桌台均显示
                 const elapsedHtml = `<div class="fp-elapsed ${table.paused ? 'paused' : ''}" data-idx="${item.id}">${table.paused ? '⏸ ' : ''}${formatElapsed(getElapsedDuration(table))}</div>`;
@@ -4492,6 +4556,15 @@ function renderFloorPlan() {
 
             let centerHtml = '';
             let groupLines = [];
+            // 脆皮捏捏（仅占用不计时）的桌台：显示文字
+            agg.tables.filter(t => t.occupyOnly && !t.startTime).forEach(t => {
+                groupLines.push(`
+                    <div class="fp-group-row">
+                        <span class="fp-group-id">${t.id}</span>
+                        <span class="fp-group-occupy">脆皮捏捏</span>
+                    </div>
+                `);
+            });
             // 计时信息
             if (anyTiming) {
                 const activeTimingTables = agg.tables.filter(t => t.startTime);

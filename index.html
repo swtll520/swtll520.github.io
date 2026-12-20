@@ -3332,8 +3332,12 @@ function doBatchEnd(ids) {
 function updateTableStatus(idx) {
     const table = appData.tables[idx - 1];
     if (!table.startTime) {
-        // 脆皮捏捏：不计时但标记为占用（occupyOnly），刷新后仍保持占用
-        table.status = table.occupyOnly ? '占用' : '空闲';
+        // 脆皮捏捏：不计时但标记为占用；核券非"是"（否/未选）时显示"未核券"
+        if (table.occupyOnly) {
+            table.status = table.voucher === '是' ? '占用' : '未核券';
+        } else {
+            table.status = '空闲';
+        }
         table.endTime = null;
         return;
     }
@@ -3349,9 +3353,7 @@ function updateTableStatus(idx) {
     }
     table.endTime = endTime;
     const voucher = table.voucher;
-    if (voucher === '否') {
-        table.status = '未核券';
-    } else if (voucher === '是') {
+    if (voucher === '是') {
         if (!endTime) {
             table.status = '占用';
         } else if (new Date(endTime) > new Date()) {
@@ -3360,7 +3362,8 @@ function updateTableStatus(idx) {
             table.status = '超时';
         }
     } else {
-        table.status = '占用';
+        // 核券"否"或未选：均显示未核券
+        table.status = '未核券';
     }
 }
 

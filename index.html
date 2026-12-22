@@ -3137,8 +3137,7 @@ function startTable(idx) {
     }
 }
 
-// 执行开始计时（核心，不做任何询问）
-// 脆皮捏捏（仅占用不计时）：切换桌台的占用标记，不启动计时
+// 脆皮捏捏（仅占用不计时）入口：双人位桌台询问是否与配对桌同步占用状态
 function toggleOccupy(idx) {
     const table = appData.tables[idx - 1];
     if (table.startTime) return; // 已在计时则忽略
@@ -3147,13 +3146,37 @@ function toggleOccupy(idx) {
         showToast('只有核券为"是"才能结束占用');
         return;
     }
+    const isCancel = table.occupyOnly; // true=取消占用，false=标记占用
+    const action = isCancel ? '取消占用' : '标记为占用（脆皮捏捏）';
+    const partner = DOUBLE_SEAT_PAIRS[idx];
+    const pTable = partner ? appData.tables[partner - 1] : null;
+    // 配对桌可同步：未计时，且占用状态与本桌操作前一致（同步后两桌状态才会相同）
+    const partnerReady = pTable && !pTable.startTime && (isCancel ? pTable.occupyOnly : !pTable.occupyOnly);
+    const apply = (ids, synced) => {
+        ids.forEach(i => doToggleOccupy(i));
+        renderAll();
+        showTableDetail(idx);
+        const target = ids.join('、');
+        showToast(synced ? `桌号 ${target} 已同步${action}` : `桌号 ${idx} 已${action}`);
+    };
+    if (partner && partnerReady) {
+        let msg = `桌号 ${idx} 为双人位，是否与桌号 ${partner} 同步${action}？`;
+        // 取消占用时配对桌未核券：提示将一并清空（与同步结束计时一致）
+        if (isCancel && pTable.voucher !== '是') msg += '\n（注意：桌号 ' + partner + ' 未核券，将一并清空）';
+        showConfirm(msg, () => apply([idx, partner], true), () => apply([idx], false));
+    } else {
+        apply([idx], false);
+    }
+}
+
+// 执行占用切换（核心，不做任何询问）
+function doToggleOccupy(idx) {
+    const table = appData.tables[idx - 1];
+    if (table.startTime) return;
     table.occupyOnly = !table.occupyOnly;
     if (!table.occupyOnly) table.voucher = ''; // 取消占用后清空核券标记
     updateTableStatus(idx);
     saveData();
-    renderAll();
-    showTableDetail(idx);
-    showToast(table.occupyOnly ? `桌号 ${idx} 已标记为占用（脆皮捏捏）` : `桌号 ${idx} 已取消占用`);
 }
 
 function doStartTable(idx) {
@@ -4368,8 +4391,10 @@ function syncPairField(idx, field, value) {
     const partner = DOUBLE_SEAT_PAIRS[idx];
     const table = appData.tables[idx - 1];
     const pTable = partner ? appData.tables[partner - 1] : null;
-    // 无配对桌、或任一方未计时：不询问，直接单桌应用
-    if (!partner || !pTable || !table.startTime || !pTable.startTime) {
+    // 双方都处于活跃状态（计时中或脆皮捏捏占用）才询问同步；否则单桌应用
+    // 占用桌台选核券时同样可同步到配对桌（与计时桌台一致）
+    const isActive = t => !!(t && (t.startTime || t.occupyOnly));
+    if (!partner || !isActive(table) || !isActive(pTable)) {
         updateField(idx, field, value);
         return;
     }
